@@ -7,7 +7,9 @@
     ".": "./src/index.ts",
     "./supabase/client": "./src/supabase/client.ts",
     "./supabase/server": "./src/supabase/server.ts",
-    "./supabase/auth": "./src/supabase/auth.ts"
+    "./supabase/auth": "./src/supabase/auth.ts",
+    "./supabase/env": "./src/supabase/env.ts",
+    "./supabase/proxy": "./src/supabase/proxy.ts"
   },
   "peerDependencies": {
     "next": ">=16.0.0"

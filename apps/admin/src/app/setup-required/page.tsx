@@ -1,0 +1,1 @@
+export default function SetupRequired() { return <main className="login-wrap"><section className="login-card"><p className="eyebrow">CHƯA SẴN SÀNG</p><h1>Không xác minh được quyền truy cập</h1><p className="muted">Supabase chưa sẵn sàng hoặc hồ sơ Owner chưa khả dụng. Dữ liệu quản trị vẫn được bảo vệ.</p></section></main>; }

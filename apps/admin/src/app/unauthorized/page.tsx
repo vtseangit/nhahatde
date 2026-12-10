@@ -1,0 +1,2 @@
+import Link from "next/link";
+export default function Unauthorized() { return <main className="login-wrap"><section className="login-card"><p className="eyebrow">TRUY CẬP BỊ TỪ CHỐI</p><h1>Tài khoản chưa được cấp quyền Owner</h1><p className="muted">Liên hệ chủ cửa hàng để xác minh vai trò. Không có đăng ký quản trị công khai.</p><Link className="button secondary" href="/login">Quay lại đăng nhập</Link></section></main>; }
