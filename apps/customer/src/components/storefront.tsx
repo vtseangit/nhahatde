@@ -2,6 +2,7 @@
 
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { type CatalogProduct, type PublicCatalog } from "@/lib/catalog";
+import OnlineCheckout, { type OnlineOrderReceipt } from "@/components/online-checkout";
 import { getCatalogSnapshot, getServerCatalogSnapshot, retryCatalog, subscribeCatalog } from "@/lib/catalog-store";
 import {
   currentUnitPrice,
@@ -266,12 +267,16 @@ function CartDrawer({
   onClose,
   onChangeQuantity,
   onRemove,
+  receipt,
+  onOrderCreated,
 }: {
   lines: CartLine[];
   catalog: PublicCatalog | null;
   onClose: () => void;
   onChangeQuantity: (key: string, quantity: number) => void;
   onRemove: (key: string) => void;
+  receipt: OnlineOrderReceipt | null;
+  onOrderCreated: (receipt: OnlineOrderReceipt) => void;
 }) {
   const products = catalog?.products ?? [];
   const details = lines.map((line) => {
@@ -317,16 +322,10 @@ function CartDrawer({
             <div className="cart-summary">
               <div className="cart-total"><span>Tạm tính</span><strong>{formatVnd(total)}</strong></div>
               <p>Phí giao hàng và ưu đãi (nếu có) chưa được tính. Giá cuối cùng phải được backend xác nhận.</p>
-              <div className="checkout-hold" role="status">
-                <strong>Đặt món online chưa sẵn sàng</strong>
-                <span>Backend hiện chưa có RPC tạo đơn đã triển khai. Giỏ hàng chưa được gửi đến quán và chưa có khoản thanh toán nào được xác nhận.</span>
-              </div>
-              <button className="button button--primary button--full" type="button" disabled title={unavailable ? "Có món cần kiểm tra lại" : "Backend tạo đơn chưa sẵn sàng"}>
-                Tiếp tục thanh toán
-              </button>
             </div>
           </>
         )}
+        <OnlineCheckout lines={lines} catalog={catalog} unavailable={unavailable} receipt={receipt} onOrderCreated={onOrderCreated}/>
       </aside>
     </div>
   );
@@ -342,6 +341,7 @@ export default function Storefront() {
   const [selectedProduct, setSelectedProduct] = useState<CatalogProduct | null>(null);
   const cart = useSyncExternalStore(subscribeCart, getCartSnapshot, getServerCartSnapshot);
   const [cartOpen, setCartOpen] = useState(false);
+  const [orderReceipt, setOrderReceipt] = useState<OnlineOrderReceipt | null>(null);
   const [notice, setNotice] = useState("");
 
 
@@ -470,7 +470,7 @@ export default function Storefront() {
 
       {notice && <div className="toast" role="status">✓ {notice}</div>}
       {selectedProduct && <ProductDialog product={selectedProduct} categoryName={catalog?.categories.find((category) => category.id === selectedProduct.categoryId)?.name ?? ""} onClose={() => setSelectedProduct(null)} onAdd={addLine} />}
-      {cartOpen && <CartDrawer lines={cart} catalog={catalog} onClose={() => setCartOpen(false)} onChangeQuantity={changeQuantity} onRemove={(key) => updateCart((current) => current.filter((line) => line.key !== key))} />}
+      {cartOpen && <CartDrawer lines={cart} catalog={catalog} onClose={() => setCartOpen(false)} onChangeQuantity={changeQuantity} onRemove={(key) => updateCart((current) => current.filter((line) => line.key !== key))} receipt={orderReceipt} onOrderCreated={(receipt) => { setOrderReceipt(receipt); updateCart(() => []); }} />}
     </main>
   );
 }

@@ -104,7 +104,7 @@ function throwCatalogError(error: { code?: string; message?: string }): never {
 export async function loadPublicCatalog(): Promise<PublicCatalog> {
   const supabase = createSupabaseBrowserClient();
   const [storeResult, categoryResult, productResult] = await Promise.all([
-    supabase.from("store_settings").select("store_name").eq("id", 1).maybeSingle(),
+    supabase.from("storefront_settings").select("store_name").maybeSingle(),
     supabase
       .from("categories")
       .select("id,name,slug,sort_order")
