@@ -1,0 +1,13 @@
+{
+  "name": "Nha_Hat_De",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@11.25.0",
+  "scripts": {
+    "dev": "pnpm --parallel --filter @nha-hat-de/customer --filter @nha-hat-de/admin dev",
+    "dev:customer": "pnpm --filter @nha-hat-de/customer dev",
+    "dev:admin": "pnpm --filter @nha-hat-de/admin dev",
+    "build": "pnpm --recursive --filter @nha-hat-de/customer --filter @nha-hat-de/admin build",
+    "lint": "pnpm --recursive --filter @nha-hat-de/customer --filter @nha-hat-de/admin lint"
+  }
+}
