@@ -1,0 +1,90 @@
+# NHÀ HẠT DẺ database design
+
+Status: implementation baseline for review; no production prices or menu values are assumed.
+
+## Scope and assumptions
+
+This schema supports one owner-operated store with online guest checkout and staff-entered POS orders. `auth.users` is the identity source; the first owner is provisioned explicitly by a trusted operator. No owner email, menu price, tax rate, payment provider, or stock quantity is seeded. Prices are stored as integer VND minor units (đồng) and must be entered by the owner. One store is represented by a singleton settings row; multi-branch inventory is out of scope.
+
+All timestamps are `timestamptz` in UTC. Money columns are nonnegative `bigint` VND. Snapshots on orders preserve the name, selected options, unit price and quantities as sold even after menu edits. Soft deletion/archive is preferred for referenced catalog data.
+
+## Data model
+
+| Area | Tables | Purpose |
+|---|---|---|
+| Identity/settings | `profiles`, `store_settings` | Owner role tied to Supabase Auth; singleton operational settings |
+| Menu | `categories`, `products`, `product_variants`, `option_groups`, `options`, `product_option_groups`, `combos`, `combo_items` | Catalog, variants, modifiers and combo composition; no assumed prices |
+| Customers | `customers` | Optional customer contact/profile for guest checkout and later association |
+| Orders/payments | `orders`, `order_items`, `order_status_events`, `payments`, `idempotency_keys` | POS and online orders, immutable sale snapshots, lifecycle, payment attempts and replay protection |
+| Tables | `dining_tables`, `table_sessions` | Open table service session; orders can link to a session, and table joins are recorded explicitly |
+| Inventory | `ingredients`, `recipes`, `recipe_items`, `inventory_ledger` | Unit-based recipe consumption and append-only stock movement history |
+| Promotions/finance/audit | `promotions`, `promotion_redemptions`, `expenses`, `audit_logs` | Discount rules/redemption snapshots, expense reporting and security-restricted audit trail |
+
+`orders.channel` distinguishes `online` and `pos`; `fulfillment_type` distinguishes pickup, delivery and dine-in. Guest orders have nullable `customer_id`, a guest contact snapshot and a high-entropy public tracking token hash. Do not expose sequential order IDs or raw tracking secrets publicly. POS orders may have no customer. Online and POS orders share lines, payments and status history.
+
+Combos store components in `combo_items`. Order snapshots capture chosen combo contents and modifiers. Recipe rows associate a sellable variant or combo component with ingredient quantities in a canonical unit; conversion is explicit and validated before use. After the owner selects when sale consumption occurs, a single transaction must record a negative ledger movement per recipe ingredient, keyed to the order item, so retries cannot consume stock twice. Voids/reversals append compensating movements; ledger history is never edited or deleted.
+
+## Relationships and invariants
+
+- `profiles.id` references `auth.users.id`; a partial unique index permits at most one owner profile. Provision the owner out-of-band; never let a public signup choose a role.
+- `store_settings` permits at most one row (`id = 1`); provision that row before enabling operations. Prices are required on sellable catalog entries before they can be ordered; there are no defaults for prices.
+- Product variant, option and combo prices are nonnegative integer VND. Option group min/max selection bounds are checked. Combo components and order quantities must be positive.
+- Order subtotal, discount, tax and total are checked nonnegative; total is derived and validated within the authoritative order transaction. Currency is `VND` only in this baseline.
+- At most one open session per dining table; only one active session may be referenced by a dine-in order. A joined session can reference multiple tables through an explicit session-table relation (included in migration).
+- Payment attempts are separate from order state. The order/payment transaction must enforce captured amounts against amount due, with explicit refund/overpayment handling. Provider references and event identifiers are unique when present.
+- Ledger quantity is signed; a unique idempotency key prevents duplicate retries. Available stock is the sum of ledger deltas; never keep a separately writable stock balance.
+- Audit and state events are append-only. All state transitions write a timestamped event in the same transaction as the state update.
+
+## State machines
+
+Order: `draft -> placed -> accepted -> preparing -> ready -> completed`; valid cancellation paths are `draft|placed|accepted|preparing -> cancelled`. `ready -> completed` is fulfillment. Invalid or terminal transitions are rejected. A late payment does not silently reopen a cancelled order; an explicit reconciliation/refund action is required.
+
+Payment: `pending -> authorized -> captured`; `pending|authorized -> failed|cancelled`; `captured -> partially_refunded -> refunded`. Payment state does not define fulfillment state. Cash is recorded as a captured payment by the POS transaction.
+
+Table session: `open -> closing -> closed`; `open -> cancelled` for an abandoned session. Reopening creates a new session. Merge/split operations add/remove session-table links and are audited; they do not rewrite historical order table attribution.
+
+Inventory movements: append-only `receipt`, `sale_consumption`, `waste`, `adjustment`, `return`, `reversal`. Corrections are compensating rows referencing the original movement.
+
+## Financial reporting definitions
+
+- Gross sales: sum of completed order item extended prices before discounts, excluding cancelled orders and excluding tax collected for government.
+- Discounts: explicit order-level and item-level discount snapshots; report separately.
+- Net sales: gross sales minus discounts, excluding tax and tips. Report by order completion date, not payment-attempt date.
+- Cash collected: successful captured cash payments minus successful cash refunds in the selected period. Other tender types are reported separately.
+- COGS: sum of sale-consumption ingredient quantities multiplied by the effective unit cost captured on each ledger movement. Recipe cost changes do not restate historical COGS.
+- Gross profit: net sales minus COGS. Operating profit additionally subtracts recorded expenses; it is not net income unless all expense/tax obligations are entered.
+- Refunds, taxes, tips, discounts, expenses and failed payments are separately reported; do not count payment retries twice. Reports should specify business date/time zone from settings.
+
+## Idempotency, audit and transaction boundaries
+
+Every client-submitted order creation carries an idempotency key scoped to an operation and caller; persist a request hash and the resulting order ID. Same key + same request returns the original result; same key + different request fails. Use unique constraints, not check-then-insert alone. Provider webhooks are deduplicated by provider + event ID. Stock posting, order transition, payment capture record, status event and audit event belong in one transaction where they form one business action.
+
+RPC/server transaction boundaries:
+
+1. `place_online_order`: validate active catalog and option bounds, recalculate prices server-side, reserve idempotency key, snapshot lines, create order and initial event atomically. It accepts guest contact data but never a client-supplied authoritative total.
+2. `create_pos_order`: owner authorization, catalog price calculation, optional table-session link, order and captured cash/payment record atomically.
+3. `transition_order`: implemented owner-only RPC; enforces transition graph and writes state/audit events atomically. Recipe consumption must be added only after the owner chooses its business trigger point.
+4. `transition_payment`: implemented owner-only RPC for allowed payment state changes and refund bounds. A provider adapter still needs trusted webhook authentication and event de-duplication before online tender is enabled.
+5. `transition_table_session`: implemented owner-only lifecycle RPC. It refuses to close/cancel a session with unsettled orders and releases linked tables when terminal; table/session creation and table merge/split RPCs are not yet implemented.
+6. `post_inventory_movement`: implemented owner-only, append-only, idempotent ledger RPC. Recipe-based sale consumption and cost snapshot calculation need the chosen order acceptance point and unit conversion rules.
+
+The migration provides constrained tables, RLS and owner-only state/inventory RPCs. Direct client inserts/updates for orders, order items, payments, idempotency keys, table sessions, inventory ledger, order events, promotion redemptions and audit logs are intentionally denied. Implement `place_online_order` and `create_pos_order` before enabling checkout or POS order creation. Pricing is always resolved from current active catalog rows by those trusted operations; no client-supplied total is authoritative. Do not grant public table writes as a shortcut.
+
+## RLS matrix
+
+| Role | Read | Write |
+|---|---|---|
+| anon | Active public catalog and store display settings only (policies are deny-by-default in this baseline) | No table writes; checkout only through a reviewed, rate-limited RPC when implemented |
+| authenticated non-owner | Public active catalog only | No business table writes |
+| owner (`profiles.role = owner`) | All operational tables | Catalog and operational writes subject to constraints; append-only tables only through trusted RPCs |
+| service role | Supabase bypass-RLS role | Server only; never expose in browser or commit credentials |
+
+RLS is enabled on every application table. `is_store_owner()` is a `SECURITY DEFINER` helper with a fixed search path and minimal grants, avoiding profile-policy recursion. SQL tests verify anonymous and ordinary authenticated denial and owner access. Functions that mutate data must independently authorize, validate inputs and avoid dynamic SQL.
+
+## Indexes
+
+Unique indexes enforce idempotency, provider event/reference uniqueness, one open table session, and one-time stock consumption. Foreign keys are indexed for order, customer, catalog, table, recipe, ingredient and audit lookups. Partial indexes cover active catalog, open orders/sessions and pending payments. Time-range reports use indexes on order completion/creation, payment capture and ledger/expense occurrence timestamps.
+
+## Deliberately unresolved
+
+No prices, tax rules, service fee, delivery fee, payment provider, business hours, inventory units/conversions, cancellation policy, or stock-consumption trigger point were supplied. These remain configuration/owner decisions. Do not infer or seed values. Before enabling checkout, settle tax/discount rounding, reservation/payment expiry, ingredient unit conversion and the exact acceptance/consumption point.
