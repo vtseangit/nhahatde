@@ -6,7 +6,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./supabase/client": "./src/supabase/client.ts",
-    "./supabase/server": "./src/supabase/server.ts"
+    "./supabase/server": "./src/supabase/server.ts",
+    "./supabase/auth": "./src/supabase/auth.ts"
   },
   "peerDependencies": {
     "next": ">=16.0.0"
