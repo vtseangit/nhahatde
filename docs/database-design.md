@@ -1,6 +1,6 @@
 # NHÀ HẠT DẺ database design
 
-Status: implementation baseline for review; no production prices or menu values are assumed.
+Status: local implementation includes the initial schema plus the order/inventory workflow migration and a conflict-safe seed of only Owner-confirmed catalog prices. A committed migration is not evidence that it has been applied to hosted PostgreSQL or exposed through PostgREST. See `docs/supabase-deployment-runbook.md` before enabling hosted traffic.
 
 ## Scope and assumptions
 
@@ -17,7 +17,7 @@ All timestamps are `timestamptz` in UTC. Money columns are nonnegative `bigint` 
 | Customers | `customers` | Optional customer contact/profile for guest checkout and later association |
 | Orders/payments | `orders`, `order_items`, `order_status_events`, `payments`, `idempotency_keys` | POS and online orders, immutable sale snapshots, lifecycle, payment attempts and replay protection |
 | Tables | `dining_tables`, `table_sessions` | Open table service session; orders can link to a session, and table joins are recorded explicitly |
-| Inventory | `ingredients`, `recipes`, `recipe_items`, `inventory_ledger` | Unit-based recipe consumption and append-only stock movement history |
+| Inventory | `ingredients`, `ingredient_unit_conversions`, `recipes`, `recipe_items`, `inventory_ledger`, `order_stock_reservations` | Canonical-unit recipes, stock reservation, consumption and append-only movement history |
 | Promotions/finance/audit | `promotions`, `promotion_redemptions`, `expenses`, `audit_logs` | Discount rules/redemption snapshots, expense reporting and security-restricted audit trail |
 
 `orders.channel` distinguishes `online` and `pos`; `fulfillment_type` distinguishes pickup, delivery and dine-in. Guest orders have nullable `customer_id`, a guest contact snapshot and a high-entropy public tracking token hash. Do not expose sequential order IDs or raw tracking secrets publicly. POS orders may have no customer. Online and POS orders share lines, payments and status history.
@@ -61,14 +61,14 @@ Every client-submitted order creation carries an idempotency key scoped to an op
 
 RPC/server transaction boundaries:
 
-1. `place_online_order`: validate active catalog and option bounds, recalculate prices server-side, reserve idempotency key, snapshot lines, create order and initial event atomically. It accepts guest contact data but never a client-supplied authoritative total.
-2. `create_pos_order`: owner authorization, catalog price calculation, optional table-session link, order and captured cash/payment record atomically.
-3. `transition_order`: implemented owner-only RPC; enforces transition graph and writes state/audit events atomically. Recipe consumption must be added only after the owner chooses its business trigger point.
+1. `place_online_order`: local implementation validates active catalog and option bounds, recalculates prices, uses a hashed idempotency key, snapshots lines, reserves stock, writes a pending payment, order and initial event atomically. It accepts guest contact data but never a client-supplied authoritative total. The tokenized tracking RPC returns only minimal order status.
+2. `create_pos_order`: local implementation enforces Owner authorization, computes catalog price, validates an optional open dine-in session, reserves stock and creates order/payment/event/audit rows atomically. POS cash is captured by the Owner-operated POS request; transfer stays pending.
+3. `transition_order`: owner-only RPC enforces the transition graph. Accepting consumes reserved recipe stock at the chosen `accepted` point; cancelling an accepted/preparing order writes a compensating ledger reversal atomically.
 4. `transition_payment`: implemented owner-only RPC for allowed payment state changes and refund bounds. A provider adapter still needs trusted webhook authentication and event de-duplication before online tender is enabled.
-5. `transition_table_session`: implemented owner-only lifecycle RPC. It refuses to close/cancel a session with unsettled orders and releases linked tables when terminal; table/session creation and table merge/split RPCs are not yet implemented.
-6. `post_inventory_movement`: implemented owner-only, append-only, idempotent ledger RPC. Recipe-based sale consumption and cost snapshot calculation need the chosen order acceptance point and unit conversion rules.
+5. `transition_table_session`, `open_table_session`, `merge_table_sessions`, `split_table_from_session`, `move_table_between_sessions`: local Owner-only lifecycle functions. Mutations refuse unsafe session states/unsettled orders and are audited.
+6. `post_inventory_movement`: local owner-only, append-only, idempotent RPC. `ingredient_unit_conversions` normalizes quantity and cost to the ingredient base unit. Stock consumption uses effective recipes and a weighted-average cost derived from the canonical ledger.
 
-The migration provides constrained tables, RLS and owner-only state/inventory RPCs. Direct client inserts/updates for orders, order items, payments, idempotency keys, table sessions, inventory ledger, order events, promotion redemptions and audit logs are intentionally denied. Implement `place_online_order` and `create_pos_order` before enabling checkout or POS order creation. Pricing is always resolved from current active catalog rows by those trusted operations; no client-supplied total is authoritative. Do not grant public table writes as a shortcut.
+The migrations provide constrained tables, RLS, reservations, and owner-only operations in the local repository. Direct client inserts/updates for orders, order items, payments, idempotency keys, table sessions, inventory ledger, order events, promotion redemptions and audit logs are intentionally denied. Operational settings are Owner-readable; public catalog clients receive only `store_name` from the `storefront_settings` view. The online RPC is deliberately gated by `store_settings.is_accepting_orders` and configured business hours. Both order RPCs require active recipes, canonical unit data, reconciled inventory costs and available stock before an order can be placed; there are no seeded recipes or opening-stock balances. Pricing is always resolved from current active catalog rows; no client-supplied total is authoritative. Do not grant public table writes as a shortcut.
 
 ## RLS matrix
 
@@ -87,4 +87,6 @@ Unique indexes enforce idempotency, provider event/reference uniqueness, one ope
 
 ## Deliberately unresolved
 
-No prices, tax rules, service fee, delivery fee, payment provider, business hours, inventory units/conversions, cancellation policy, or stock-consumption trigger point were supplied. These remain configuration/owner decisions. Do not infer or seed values. Before enabling checkout, settle tax/discount rounding, reservation/payment expiry, ingredient unit conversion and the exact acceptance/consumption point.
+No tax rules, service fee, delivery service, payment provider, address, ingredient quantities, unit conversions, cancellation policy, or recipe data were supplied. The owner supplied the confirmed menu prices, phone 0373000300 and hours 10:00–23:00; the seed records those values and leaves online order acceptance off. The local workflow chooses stock reservation at placement and consumption at `accepted`. Before enabling checkout, configure recipes/costs and review tax/discount rounding and reservation cleanup.
+
+The current project does specify opening hours (10:00–23:00) and phone (0373000300); the seed persists those values and starts online ordering disabled. No address, ingredient quantities, recipes, conversion factors, opening stock, option prices, or combo contents were supplied. Menu rows for products with unconfirmed prices remain inactive and have no priced variants; the combo remains inactive until its composition and recipe are configured. Hosted migration status and runtime RPC/RLS behavior must be verified by the runbook; they have not been changed from this repository.

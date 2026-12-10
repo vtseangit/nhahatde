@@ -19,6 +19,6 @@ Do not enable email signup for customers until a customer identity/profile flow 
 
 ## SSR implementation boundary
 
-The shared package provides browser/server Supabase clients and a server-only `getStoreOwner()` guard. It calls `auth.getUser()` to verify the session, then reads the caller's `profiles.role` under RLS. It returns `null` for unauthenticated/non-owner users. This guard is not yet attached to routes or actions, so neither app's current behavior changes. Before adding protected admin pages, add a server-side session refresh proxy and invoke the guard in every data access/action boundary; UI hiding alone is not authorization. Do not add redirects until the admin route structure and owner login UX are ready. Do not enable this scaffold against the hosted project as part of schema authoring.
+The shared package provides browser/server Supabase clients and a server-only Owner guard. Admin has an existing-user password login, a Next.js session-refresh proxy, protected Owner routes and server actions that re-check the database-backed `profiles.role`. The guard calls `auth.getUser()` and then reads the caller's profile under RLS; UI hiding alone is not authorization. The database functions independently verify Owner status. No public signup is supported.
 
-The current migration does not add a guest checkout RPC, payment-provider webhook, password reset flow, or Auth configuration changes. These need separate reviewed implementations.
+The local workflow migration adds guest checkout and tracking RPCs, but the hosted schema must be verified/applied by the project owner before they can be used. It does not add a payment-provider webhook, password reset flow, or hosted Auth configuration changes. See `docs/supabase-deployment-runbook.md`.

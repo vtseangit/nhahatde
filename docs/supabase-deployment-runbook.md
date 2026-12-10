@@ -1,0 +1,138 @@
+# Supabase deployment and verification runbook
+
+This runbook does not apply anything automatically. The repository contains proposed migrations; their presence in Git does **not** prove that PostgreSQL or PostgREST has them.
+
+## What is known
+
+- Local files, in order: `20261210000100_initial_store_schema.sql`, `20261211000100_order_and_inventory_workflows.sql`, then `20261211000200_confirmed_menu_seed.sql`.
+- A previous read-only catalog request returned `PGRST205`. That says PostgREST could not resolve the requested relation from its current schema cache. It does not tell us whether the SQL migration ran.
+- Hosted migration history, PostgreSQL objects, grants/RLS, and RPC behavior remain unverified until checked against the project.
+- Online ordering is seeded closed. It needs Owner configuration, active recipes, canonical inventory and stock before checkout can succeed.
+
+## Before applying
+
+1. Open **Project Settings → General** (or inspect the project ref in the Dashboard URL). Confirm the project reference is exactly **`gzskvmhgillocxzifjxb`** before opening SQL Editor. Check the project name and region too. If the reference differs, stop; do not run any SQL.
+2. In **Database → Backups**, confirm a recent backup/PITR restore point exists and that you know how to restore it. Record its timestamp. Do not treat a successful SQL export as a verified restore.
+3. In **SQL Editor**, check whether the schema and migration history exist:
+
+```sql
+select to_regclass('public.categories') as categories,
+       to_regclass('public.orders') as orders,
+       to_regclass('public.inventory_ledger') as inventory_ledger,
+       to_regclass('supabase_migrations.schema_migrations') as migration_history;
+```
+
+If the migration-history relation exists, inspect it before proceeding:
+
+```sql
+select version, name
+from supabase_migrations.schema_migrations
+order by version;
+```
+
+If application tables already exist but the migration history is absent, **do not replay the initial migration**. Compare the hosted schema to the committed files and write a reviewed forward migration instead. Never insert a guessed row into Supabase's internal migration history.
+
+## Apply in the Dashboard
+
+For a new, empty project only, after confirming the project ref and backup, open SQL Editor and run the complete contents of one file at a time, in this order:
+
+1. `supabase/migrations/20261210000100_initial_store_schema.sql`
+2. `supabase/migrations/20261211000100_order_and_inventory_workflows.sql`
+3. `supabase/migrations/20261211000200_confirmed_menu_seed.sql`
+
+The initial and workflow migrations are one-time scripts, not rerunnable migrations. Run each exactly once and record its success. Only the catalog seed is conflict-safe to rerun; it uses `ON CONFLICT DO NOTHING` and will not update existing Owner-edited rows.
+
+Each file has an explicit transaction. Wait for a successful result before running the next file. If a statement errors before `COMMIT`, stop and inspect the error; do not continue with later files. Do not run tests against the hosted project.
+
+The seed uses `ON CONFLICT DO NOTHING`, so rerunning it does not replace a price or other row already edited by the Owner. Review any conflicting slug manually. It creates no paid variants for drinks without confirmed prices, and the milk-tea combo remains inactive until its composition and recipe are configured.
+
+## Verify PostgreSQL objects and migration state
+
+The SQL Editor verifies database objects, not PostgREST. After the scripts succeed, check:
+
+```sql
+select to_regclass('public.categories') as categories,
+       to_regclass('public.orders') as orders,
+       to_regclass('public.ingredient_unit_conversions') as unit_conversions,
+       to_regclass('public.order_stock_reservations') as stock_reservations,
+       to_regclass('public.storefront_settings') as public_store_settings;
+
+select to_regprocedure('public.create_pos_order(jsonb,public.fulfillment_type,public.payment_method,text,uuid,text)') as pos_rpc,
+       to_regprocedure('public.place_online_order(jsonb,text,text,text,public.payment_method,text,text)') as online_rpc,
+       to_regprocedure('public.get_public_order_status(bigint,text)') as tracking_rpc;
+
+select slug, is_active from public.products order by slug;
+select p.slug, v.price_vnd from public.products p
+join public.product_variants v on v.product_id=p.id
+where p.slug in ('mi-cay-hai-san','mi-cay-bo','mi-cay-xuc-xich','khoai-tay-chien','ca-vien-chien','pho-mai-que')
+order by p.slug;
+
+select p.slug, p.is_active as product_active,
+       c.is_active as combo_active, c.price_vnd as combo_price_vnd
+from public.products p left join public.combos c on c.product_id=p.id
+where p.slug in ('combo-2-ly-tra-sua','tra-sua-truyen-thong','tra-sua-socola',
+  'tra-sua-matcha','tra-sua-khoai-mon','hong-tra-sua','tra-dao-cam-sa')
+order by p.slug;
+```
+
+Expected: the six confirmed-price products have exactly the prices listed above; drinks without confirmed prices have no priced variant and remain inactive. The 60,000 VND milk-tea combo has an inactive product and inactive combo row. The store settings row starts with online ordering disabled.
+
+Verify privileges and RLS separately:
+
+```sql
+select c.relname, c.relrowsecurity
+from pg_class c join pg_namespace n on n.oid=c.relnamespace
+where n.nspname='public' and c.relname in ('orders','customers','inventory_ledger','order_stock_reservations','store_settings');
+
+select has_table_privilege('anon','public.store_settings','SELECT') as anon_can_read_private_settings,
+       has_table_privilege('anon','public.storefront_settings','SELECT') as anon_can_read_public_store_name;
+
+select tablename, policyname, roles, cmd
+from pg_policies where schemaname='public'
+  and tablename in ('orders','customers','inventory_ledger','order_stock_reservations')
+order by tablename, policyname;
+
+select has_function_privilege('anon','public.place_online_order(jsonb,text,text,text,public.payment_method,text,text)','EXECUTE') as guest_checkout_execute,
+       has_function_privilege('anon','public.create_pos_order(jsonb,public.fulfillment_type,public.payment_method,text,uuid,text)','EXECUTE') as anon_pos_execute,
+       has_function_privilege('authenticated','public.create_pos_order(jsonb,public.fulfillment_type,public.payment_method,text,uuid,text)','EXECUTE') as authenticated_pos_execute;
+```
+
+Expected: RLS enabled; Owner policies present; anonymous access to `store_settings` is false and access to the name-only `storefront_settings` view is true; anonymous checkout execute is true; anonymous POS execute is false; authenticated POS execute is true, while the function itself rejects anyone who is not the database-backed Owner.
+
+## Refresh and verify PostgREST
+
+After PostgreSQL objects and grants are confirmed, run this in SQL Editor:
+
+```sql
+notify pgrst, 'reload schema';
+```
+
+Then reload the Customer Website and verify active catalog rows through its publishable client. A `PGRST205` after the reload points back to the schema exposed to the API, grants, or a mismatch between the selected project and the project where SQL ran. Re-check the project ref and `to_regclass`; do not make tables public to hide the error. Supabase documents the schema-cache reload command in its [PostgREST refresh guide](https://supabase.com/kb/troubleshooting/refresh-postgrest-schema).
+
+## RLS and order-flow verification
+
+Use a local Supabase stack and `supabase test db`; the repository pgTAP tests exercise anonymous/customer denial, Owner POS creation, server-priced totals, idempotency, stock reservation/consumption/reversal, pending transfers, tracking-token privacy and table sessions. Do not invoke a real order-creation RPC on production merely to test it. The database test command is documented at [Supabase database testing](https://supabase.com/docs/guides/database/testing).
+
+Before accepting live orders, an Owner must enter ingredients, unit conversions, recipes and opening stock with costs. The RPC rejects order creation if a recipe, conversion, reconciled ledger cost, or available stock is missing. It reserves stock on placement, consumes it on `accepted`, and reverses that consumption if an accepted/preparing order is cancelled. A legacy ledger row with a non-base unit or missing canonical quantity/cost requires explicit reconciliation before orders can use that ingredient.
+
+The seeded store starts with `is_accepting_orders = false`. After catalog, recipes, costs, hours, and inventory have been verified, the Owner can choose to enable online orders. Transfer payments remain `pending`; the repository contains no bank provider or webhook and never confirms them automatically.
+
+## Rollback and recovery
+
+- Before `COMMIT`, an error aborts that script's transaction. Stop, issue `ROLLBACK` if the SQL Editor session remains in an aborted transaction, fix the migration in Git, and retry only after checking which statements committed.
+- After a successful commit, treat migrations as forward-only. Do not drop these tables/functions from a database that may contain real orders or ledger history. Correct mistakes with a reviewed forward migration.
+- For a new empty project with no live data, restore the backup or recreate the disposable project if a full rollback is needed. For the seed alone, keep the transactional seed uncommitted until reviewed; after it commits, remove only rows proven to be created by that seed and still unmodified. The seed intentionally has no destructive down script.
+
+## Short Dashboard checklist
+
+1. Confirm Dashboard project ref `gzskvmhgillocxzifjxb`; stop on any mismatch.
+2. Confirm and record the usable backup/PITR restore point timestamp.
+3. Run the preflight `to_regclass` and migration-history queries above. If any application table exists, or prior migration state is unclear, stop and compare the hosted schema before considering a reviewed forward migration.
+4. On a new empty project only, run each of the three complete migration files in the listed order, one at a time. Stop at the first error.
+5. Run the post-migration object, menu, RLS and function privilege queries above. Confirm product prices and inactive unpriced items/combos.
+6. Run `notify pgrst, 'reload schema';` only after PostgreSQL objects and grants pass. Verify catalog reads from the Customer Website.
+7. Keep online orders disabled until recipe, conversion, opening stock and costs are entered and reviewed. Run SQL workflow tests on a local Supabase stack; never use the hosted project as the test database.
+
+## Remaining production requirements
+
+No payment-provider adapter/webhook, address collection, combo component choices, option-specific ingredient recipes, automatic expired-reservation cleanup, store address, or low-stock threshold was supplied/configured. Do not enable operations that depend on these until their data and rules are reviewed.

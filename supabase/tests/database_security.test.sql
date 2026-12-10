@@ -1,5 +1,5 @@
 begin;
-select plan(18);
+select plan(20);
 
 select has_table('public','orders','orders table exists');
 select has_table('public','inventory_ledger','inventory ledger exists');
@@ -24,6 +24,8 @@ insert into public.ingredients(id,name,base_unit) values ('00000000-0000-0000-00
 set local role anon;
 select is((select count(*)::integer from public.orders),0,'anonymous cannot read orders');
 select is((select count(*)::integer from public.categories where slug='public-category'),1,'anonymous can read active catalog');
+select is((select store_name from public.storefront_settings limit 1),'NHÀ HẠT DẺ','anonymous can read the public store name');
+select throws_ok($$select phone from public.store_settings$$,'42501',null,'anonymous cannot read operational store settings');
 select throws_ok($$insert into public.orders(channel,fulfillment,status,subtotal_vnd,total_vnd) values('pos','pickup','draft',0,0)$$,'42501',null,'anonymous cannot create orders directly');
 reset role;
 
@@ -45,7 +47,7 @@ select is((select status::text from public.transition_payment('00000000-0000-000
 select throws_ok($$select public.transition_payment('00000000-0000-0000-0000-000000000401','pending')$$,'22023',null,'invalid payment transition is rejected');
 select is((select status::text from public.transition_table_session('00000000-0000-0000-0000-000000000501','closing')), 'closing','owner can begin closing a table session');
 select is((select status::text from public.transition_table_session('00000000-0000-0000-0000-000000000501','closed')), 'closed','owner can close a table session');
-select is((select id::text from public.post_inventory_movement('00000000-0000-0000-0000-000000000601','receipt',100,'g',null,'test','receipt-1','inventory-test-key')),(select id::text from public.post_inventory_movement('00000000-0000-0000-0000-000000000601','receipt',100,'g',null,'test','receipt-1','inventory-test-key')),'inventory retry returns original movement');
+select is((select id::text from public.post_inventory_movement('00000000-0000-0000-0000-000000000601','receipt',100,'g',100,'test','receipt-1','inventory-test-key')),(select id::text from public.post_inventory_movement('00000000-0000-0000-0000-000000000601','receipt',100,'g',100,'test','receipt-1','inventory-test-key')),'inventory retry returns original movement');
 select is((select count(*)::integer from public.inventory_ledger where idempotency_key='inventory-test-key'),1,'inventory posting is idempotent');
 reset role;
 

@@ -160,7 +160,11 @@ create policy public_active_options on public.options for select to anon,authent
 create policy public_active_product_option_groups on public.product_option_groups for select to anon,authenticated using(exists(select 1 from public.products p where p.id=product_id and p.is_active) and exists(select 1 from public.option_groups g where g.id=option_group_id and g.is_active));
 create policy public_active_combos on public.combos for select to anon,authenticated using(is_active and exists(select 1 from public.products p where p.id=product_id and p.is_active));
 create policy public_active_combo_items on public.combo_items for select to anon,authenticated using(exists(select 1 from public.combos c join public.products p on p.id=c.product_id where c.product_id=combo_product_id and c.is_active and p.is_active));
-create policy public_store_settings on public.store_settings for select to anon,authenticated using(true);
+-- Keep operational settings private. The public storefront gets only the store name.
+create view public.storefront_settings as
+  select store_name from public.store_settings where id=1;
+revoke all on public.store_settings from anon, public;
+grant select on public.storefront_settings to anon, authenticated;
 create policy profile_self_select on public.profiles for select to authenticated using(id=(select auth.uid()));
 do $$ declare t text; begin
  foreach t in array array['profiles','store_settings','categories','products','product_variants','option_groups','options','product_option_groups','combos','combo_items','customers','dining_tables','promotions','ingredients','recipes','recipe_items','expenses'] loop
