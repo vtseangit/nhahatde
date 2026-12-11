@@ -1,9 +1,47 @@
 begin;
-select plan(20);
+select plan(28);
 
 select has_table('public','orders','orders table exists');
 select has_table('public','inventory_ledger','inventory ledger exists');
 select has_table('public','table_sessions','table sessions exist');
+select ok(
+  not has_table_privilege('authenticated','public.orders','INSERT')
+  and not has_any_column_privilege('authenticated','public.orders','INSERT')
+  and not has_table_privilege('authenticated','public.orders','UPDATE')
+  and not has_any_column_privilege('authenticated','public.orders','UPDATE')
+  and not has_table_privilege('authenticated','public.orders','DELETE'),
+  'authenticated has no effective DML privileges on orders'
+);
+select ok(
+  not has_table_privilege('anon','public.orders','INSERT')
+  and not has_any_column_privilege('anon','public.orders','INSERT')
+  and not has_table_privilege('anon','public.orders','UPDATE')
+  and not has_any_column_privilege('anon','public.orders','UPDATE')
+  and not has_table_privilege('anon','public.orders','DELETE'),
+  'anon has no effective DML privileges on orders'
+);
+select ok(
+  not exists (
+    select 1
+    from pg_catalog.pg_class c
+    cross join lateral pg_catalog.aclexplode(
+      coalesce(c.relacl, pg_catalog.acldefault('r', c.relowner))
+    ) acl
+    where c.oid = 'public.orders'::regclass
+      and acl.grantee = 0
+      and acl.privilege_type in ('INSERT','UPDATE','DELETE')
+  )
+  and not exists (
+    select 1
+    from pg_catalog.pg_attribute a
+    cross join lateral pg_catalog.aclexplode(a.attacl) acl
+    where a.attrelid = 'public.orders'::regclass
+      and a.attnum > 0 and not a.attisdropped
+      and acl.grantee = 0
+      and acl.privilege_type in ('INSERT','UPDATE')
+  ),
+  'PUBLIC has no table or column DML grants on orders'
+);
 
 insert into auth.users (id,aud,role,email,encrypted_password,email_confirmed_at,created_at,updated_at)
 values
@@ -27,6 +65,7 @@ select is((select count(*)::integer from public.categories where slug='public-ca
 select is((select store_name from public.storefront_settings limit 1),'NHÀ HẠT DẺ','anonymous can read the public store name');
 select throws_ok($$select phone from public.store_settings$$,'42501',null,'anonymous cannot read operational store settings');
 select throws_ok($$insert into public.orders(channel,fulfillment,status,subtotal_vnd,total_vnd) values('pos','pickup','draft',0,0)$$,'42501',null,'anonymous cannot create orders directly');
+select throws_ok($$update public.orders set status='completed' where id='00000000-0000-0000-0000-000000000301'$$,'42501',null,'anonymous cannot update orders directly');
 reset role;
 
 set local request.jwt.claim.sub = '00000000-0000-0000-0000-000000000102';
@@ -34,6 +73,7 @@ set local request.jwt.claim.role = 'authenticated';
 set local role authenticated;
 select is((select count(*)::integer from public.orders),0,'non-owner cannot read orders');
 select throws_ok($$select public.transition_order('00000000-0000-0000-0000-000000000301','accepted')$$,'42501',null,'non-owner cannot call transition RPC');
+select throws_ok($$update public.orders set status='completed' where id='00000000-0000-0000-0000-000000000301'$$,'42501',null,'customer cannot update orders directly');
 reset role;
 
 set local request.jwt.claim.sub = '00000000-0000-0000-0000-000000000101';
@@ -41,6 +81,7 @@ set local request.jwt.claim.role = 'authenticated';
 set local role authenticated;
 select is((select count(*)::integer from public.orders),1,'owner can read orders');
 select throws_ok($$update public.orders set status='completed' where id='00000000-0000-0000-0000-000000000301'$$,'42501',null,'owner cannot bypass transition RPC');
+select is((select status::text from public.orders where id='00000000-0000-0000-0000-000000000301'),'placed','denied direct update leaves order status unchanged');
 select is((select status::text from public.transition_order('00000000-0000-0000-0000-000000000301','accepted')), 'accepted','owner can transition valid order');
 select throws_ok($$select public.transition_order('00000000-0000-0000-0000-000000000301','completed')$$,'22023',null,'invalid transition is rejected');
 select is((select status::text from public.transition_payment('00000000-0000-0000-0000-000000000401','captured')), 'captured','owner can capture a pending payment');
@@ -49,6 +90,29 @@ select is((select status::text from public.transition_table_session('00000000-00
 select is((select status::text from public.transition_table_session('00000000-0000-0000-0000-000000000501','closed')), 'closed','owner can close a table session');
 select is((select id::text from public.post_inventory_movement('00000000-0000-0000-0000-000000000601','receipt',100,'g',100,'test','receipt-1','inventory-test-key')),(select id::text from public.post_inventory_movement('00000000-0000-0000-0000-000000000601','receipt',100,'g',100,'test','receipt-1','inventory-test-key')),'inventory retry returns original movement');
 select is((select count(*)::integer from public.inventory_ledger where idempotency_key='inventory-test-key'),1,'inventory posting is idempotent');
+select ok(
+  (select count(*)=3
+    and coalesce(bool_and(p.prosecdef),false)
+    and coalesce(bool_and(p.proconfig @> array['search_path=""']),false)
+    and coalesce(bool_and(pg_catalog.has_table_privilege(pg_catalog.pg_get_userbyid(p.proowner),'public.orders','UPDATE')),false)
+   from pg_catalog.pg_proc p
+   where p.oid in (
+     'public.transition_order(uuid,public.order_status,text)'::regprocedure,
+     'public.create_pos_order(jsonb,public.fulfillment_type,public.payment_method,text,uuid,text)'::regprocedure,
+     'public.place_online_order(jsonb,text,text,text,public.payment_method,text,text)'::regprocedure
+   )
+  ),
+  'order-writing RPCs remain SECURITY DEFINER with safe search_path and owner DML access'
+);
+select ok(
+  has_function_privilege('authenticated','public.transition_order(uuid,public.order_status,text)','EXECUTE')
+  and has_function_privilege('authenticated','public.create_pos_order(jsonb,public.fulfillment_type,public.payment_method,text,uuid,text)','EXECUTE')
+  and has_function_privilege('anon','public.place_online_order(jsonb,text,text,text,public.payment_method,text,text)','EXECUTE')
+  and has_function_privilege('authenticated','public.place_online_order(jsonb,text,text,text,public.payment_method,text,text)','EXECUTE')
+  and not has_function_privilege('anon','public.transition_order(uuid,public.order_status,text)','EXECUTE')
+  and not has_function_privilege('anon','public.create_pos_order(jsonb,public.fulfillment_type,public.payment_method,text,uuid,text)','EXECUTE'),
+  'RPC execute grants allow intended order flows only'
+);
 reset role;
 
 select * from finish();
