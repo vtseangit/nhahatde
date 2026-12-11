@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useRef, useState, type FormEvent } from "react";
 import { createSupabaseBrowserClient } from "@nha-hat-de/shared/supabase/client";
 import type { CartLine } from "@/lib/cart";
@@ -69,12 +70,12 @@ export default function OnlineCheckout({ lines, catalog, unavailable, receipt, o
 
   if (!lines.length && !receipt) return null;
   return <>
-    {receipt ? <section className="checkout-form"><strong>Đơn #{receipt.order_number} đã được tiếp nhận</strong><p>Tổng backend xác nhận: {money(Number(receipt.total_vnd))}. Mã tra cứu bí mật chỉ hiển thị cho bạn:</p><code className="tracking-token">{receipt.tracking_token}</code>{receipt.payment_method==="bank_transfer"&&bankTransfer?<div className="transfer-payment"><h3>Chuyển khoản ngân hàng · Chờ quán xác nhận</h3><img src={bankTransfer.qrUrl} alt="Mã QR chuyển khoản của NHÀ HẠT DẺ" width={220} height={220}/><p>Ngân hàng: <b>{bankTransfer.bankName}</b></p><p>Số tài khoản: <b>{bankTransfer.accountNumber}</b></p><p>Chủ tài khoản: <b>{bankTransfer.accountHolder}</b></p><p>Số tiền: <b>{money(Number(receipt.total_vnd))}</b></p><p>Nội dung: <b>Đơn {receipt.order_number}</b></p><p className="muted">Đơn chỉ được đánh dấu đã thanh toán sau khi quán kiểm tra tiền vào tài khoản.</p></div>:<p className="muted">Hãy lưu token tra cứu. Tiền mặt thanh toán khi nhận món.</p>}</section> : <form className="checkout-form" onSubmit={submit}>
+    {receipt ? <section className="checkout-form"><strong>Đơn #{receipt.order_number} đã được tiếp nhận</strong><p>Tổng backend xác nhận: {money(Number(receipt.total_vnd))}. Mã tra cứu bí mật chỉ hiển thị cho bạn:</p><code className="tracking-token">{receipt.tracking_token}</code>{receipt.payment_method==="bank_transfer"&&bankTransfer?<div className="transfer-payment"><h3>Chuyển khoản ngân hàng · Chờ quán xác nhận</h3><Image src={bankTransfer.qrUrl} alt="Mã QR chuyển khoản của NHÀ HẠT DẺ" width={220} height={220} unoptimized/><p>Ngân hàng: <b>{bankTransfer.bankName}</b></p><p>Số tài khoản: <b>{bankTransfer.accountNumber}</b></p><p>Chủ tài khoản: <b>{bankTransfer.accountHolder}</b></p><p>Số tiền: <b>{money(Number(receipt.total_vnd))}</b></p><p>Nội dung: <b>Đơn {receipt.order_number}</b></p><p className="muted">Đơn chỉ được đánh dấu đã thanh toán sau khi quán kiểm tra tiền vào tài khoản.</p></div>:<p className="muted">Hãy lưu token tra cứu. Tiền mặt thanh toán khi nhận món.</p>}</section> : <form className="checkout-form" onSubmit={submit}>
       <strong>Thông tin nhận món</strong>
       <label>Họ tên<input name="guest_name" maxLength={120} required autoComplete="name"/></label>
       <label>Số điện thoại<input name="guest_phone" type="tel" maxLength={32} required autoComplete="tel"/></label>
       <label>Thanh toán<select value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)}><option value="cash">Tiền mặt khi nhận món</option>{bankTransfer&&<option value="bank_transfer">Chuyển khoản ngân hàng · chờ quán xác nhận</option>}</select></label>
-      {paymentMethod==="bank_transfer"&&bankTransfer&&<div className="transfer-payment"><img src={bankTransfer.qrUrl} alt="Mã QR chuyển khoản của NHÀ HẠT DẺ" width={180} height={180}/><p>{bankTransfer.bankName} · {bankTransfer.accountNumber}</p><p>Chủ tài khoản: <b>{bankTransfer.accountHolder}</b></p><small>QR đã được cửa hàng xác minh. Đơn hàng vẫn chờ đối soát sau khi đặt.</small></div>}
+      {paymentMethod==="bank_transfer"&&bankTransfer&&<div className="transfer-payment"><Image src={bankTransfer.qrUrl} alt="Mã QR chuyển khoản của NHÀ HẠT DẺ" width={180} height={180} unoptimized/><p>{bankTransfer.bankName} · {bankTransfer.accountNumber}</p><p>Chủ tài khoản: <b>{bankTransfer.accountHolder}</b></p><small>QR đã được cửa hàng xác minh. Đơn hàng vẫn chờ đối soát sau khi đặt.</small></div>}
       <label>Ghi chú<input name="note" maxLength={500}/></label>
       {error && <p className="inline-warning" role="alert">{error}</p>}
       <button className="button button--primary button--full" type="submit" disabled={busy || unavailable || !lines.length}>{busy ? "Đang gửi…" : "Gửi đơn đến quán"}</button>

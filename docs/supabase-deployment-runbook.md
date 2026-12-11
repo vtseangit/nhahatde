@@ -53,7 +53,7 @@ The seed uses `ON CONFLICT DO NOTHING`, so rerunning it does not replace a price
 
 ## Verify PostgreSQL objects and migration state
 
-The SQL Editor verifies database objects, not PostgREST. After the scripts succeed, check:
+The SQL Editor verifies database objects, not PostgREST. After all eight scripts succeed, check:
 
 ```sql
 select to_regclass('public.categories') as categories,
@@ -63,7 +63,7 @@ select to_regclass('public.categories') as categories,
        to_regclass('public.storefront_settings') as public_store_settings;
 
 select to_regprocedure('public.create_pos_order(jsonb,public.fulfillment_type,public.payment_method,text,uuid,text)') as pos_rpc,
-       to_regprocedure('public.place_online_order(jsonb,text,text,text,public.payment_method,text,text)') as online_rpc,
+       to_regprocedure('public.place_online_order(jsonb,text,text,text,public.payment_method,text,text,uuid)') as online_rpc,
        to_regprocedure('public.get_public_order_status(bigint,text)') as tracking_rpc;
 
 select slug, is_active from public.products order by slug;
@@ -97,7 +97,7 @@ from pg_policies where schemaname='public'
   and tablename in ('orders','customers','inventory_ledger','order_stock_reservations')
 order by tablename, policyname;
 
-select has_function_privilege('anon','public.place_online_order(jsonb,text,text,text,public.payment_method,text,text)','EXECUTE') as guest_checkout_execute,
+select has_function_privilege('anon','public.place_online_order(jsonb,text,text,text,public.payment_method,text,text,uuid)','EXECUTE') as guest_checkout_execute,
        has_function_privilege('anon','public.create_pos_order(jsonb,public.fulfillment_type,public.payment_method,text,uuid,text)','EXECUTE') as anon_pos_execute,
        has_function_privilege('authenticated','public.create_pos_order(jsonb,public.fulfillment_type,public.payment_method,text,uuid,text)','EXECUTE') as authenticated_pos_execute;
 ```
@@ -133,8 +133,8 @@ The seeded store starts with `is_accepting_orders = false`. After catalog, recip
 1. Confirm Dashboard project ref `gzskvmhgillocxzifjxb`; stop on any mismatch.
 2. Confirm and record the usable backup/PITR restore point timestamp.
 3. Run the preflight `to_regclass` and migration-history queries above. If any application table exists, or prior migration state is unclear, stop and compare the hosted schema before considering a reviewed forward migration.
-4. On a new empty project only, run each of the three complete migration files in the listed order, one at a time. Stop at the first error.
-5. Run the post-migration object, menu, RLS and function privilege queries above. Confirm product prices and inactive unpriced items/combos.
+4. On a new empty project only, run all eight migrations in the exact order listed above, one at a time. Stop at the first error.
+5. Run the post-migration object, menu, RLS and function privilege queries above. Confirm every catalog value against owner-provided source data; do not rely on sample values as business truth.
 6. Run `notify pgrst, 'reload schema';` only after PostgreSQL objects and grants pass. Verify catalog reads from the Customer Website.
 7. Keep online orders disabled until recipe, conversion, opening stock and costs are entered and reviewed. Run SQL workflow tests on a local Supabase stack; never use the hosted project as the test database.
 
