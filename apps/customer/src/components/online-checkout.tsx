@@ -4,13 +4,14 @@ import { useRef, useState, type FormEvent } from "react";
 import { createSupabaseBrowserClient } from "@nha-hat-de/shared/supabase/client";
 import type { CartLine } from "@/lib/cart";
 import type { PublicCatalog } from "@/lib/catalog";
+import type { BankTransferDetails } from "@/components/storefront";
 
-export type OnlineOrderReceipt = { order_number: number | string; total_vnd: number | string; tracking_token: string };
+export type OnlineOrderReceipt = { order_number: number | string; total_vnd: number | string; tracking_token: string; payment_method?:string };
 type TrackResult = { status?: string; total_vnd?: number | string; error_code?: string };
 const makeToken = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, "0")).join("");
 const money = (value: number) => `${new Intl.NumberFormat("vi-VN").format(value)} ₫`;
 
-export default function OnlineCheckout({ lines, catalog, unavailable, receipt, onOrderCreated }: { lines: CartLine[]; catalog: PublicCatalog | null; unavailable: boolean; receipt: OnlineOrderReceipt | null; onOrderCreated: (receipt: OnlineOrderReceipt) => void }) {
+export default function OnlineCheckout({ lines, catalog, unavailable, receipt, onOrderCreated,bankTransfer }: { lines: CartLine[]; catalog: PublicCatalog | null; unavailable: boolean; receipt: OnlineOrderReceipt | null; onOrderCreated: (receipt: OnlineOrderReceipt) => void;bankTransfer:BankTransferDetails|null }) {
   const idempotency = useRef<{ signature: string; key: string } | null>(null);
   const [paymentMethod, setPaymentMethod] = useState("cash");
   const [busy, setBusy] = useState(false);
@@ -43,12 +44,13 @@ export default function OnlineCheckout({ lines, catalog, unavailable, receipt, o
         p_payment_method: paymentMethod,
         p_idempotency_key: idempotency.current.key,
         p_note: String(data.get("note") ?? "") || null,
+        p_bank_settings_version: paymentMethod==="bank_transfer"?bankTransfer?.configVersion:null,
       });
       if (rpcError) throw new Error("Backend chưa nhận được đơn. Kiểm tra giờ nhận đơn, giá, lựa chọn và tồn kho rồi thử lại.");
       const response = result as OnlineOrderReceipt & { error_code?: string; message?: string };
       if (response.error_code) throw new Error(response.message ?? "Đơn chưa được tiếp nhận.");
       if (!response.order_number || !response.tracking_token) throw new Error("Backend trả kết quả không đầy đủ; hãy thử lại cùng giỏ hàng.");
-      setTrackingNumber(String(response.order_number)); setTrackingToken(response.tracking_token); onOrderCreated(response);
+      setTrackingNumber(String(response.order_number)); setTrackingToken(response.tracking_token); onOrderCreated({...response,payment_method:paymentMethod});
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Không thể gửi đơn lúc này.");
     } finally { setBusy(false); }
@@ -67,15 +69,16 @@ export default function OnlineCheckout({ lines, catalog, unavailable, receipt, o
 
   if (!lines.length && !receipt) return null;
   return <>
-    {receipt ? <section className="checkout-form"><strong>Đơn #{receipt.order_number} đã được tiếp nhận</strong><p>Tổng backend xác nhận: {money(Number(receipt.total_vnd))}. Mã tra cứu bí mật chỉ hiển thị cho bạn:</p><code className="tracking-token">{receipt.tracking_token}</code><p className="muted">Hãy lưu token này. Đơn chuyển khoản vẫn chờ quán xác nhận thanh toán.</p></section> : <form className="checkout-form" onSubmit={submit}>
+    {receipt ? <section className="checkout-form"><strong>Đơn #{receipt.order_number} đã được tiếp nhận</strong><p>Tổng backend xác nhận: {money(Number(receipt.total_vnd))}. Mã tra cứu bí mật chỉ hiển thị cho bạn:</p><code className="tracking-token">{receipt.tracking_token}</code>{receipt.payment_method==="bank_transfer"&&bankTransfer?<div className="transfer-payment"><h3>Chuyển khoản ngân hàng · Chờ quán xác nhận</h3><img src={bankTransfer.qrUrl} alt="Mã QR chuyển khoản của NHÀ HẠT DẺ" width={220} height={220}/><p>Ngân hàng: <b>{bankTransfer.bankName}</b></p><p>Số tài khoản: <b>{bankTransfer.accountNumber}</b></p><p>Chủ tài khoản: <b>{bankTransfer.accountHolder}</b></p><p>Số tiền: <b>{money(Number(receipt.total_vnd))}</b></p><p>Nội dung: <b>Đơn {receipt.order_number}</b></p><p className="muted">Đơn chỉ được đánh dấu đã thanh toán sau khi quán kiểm tra tiền vào tài khoản.</p></div>:<p className="muted">Hãy lưu token tra cứu. Tiền mặt thanh toán khi nhận món.</p>}</section> : <form className="checkout-form" onSubmit={submit}>
       <strong>Thông tin nhận món</strong>
       <label>Họ tên<input name="guest_name" maxLength={120} required autoComplete="name"/></label>
       <label>Số điện thoại<input name="guest_phone" type="tel" maxLength={32} required autoComplete="tel"/></label>
-      <label>Thanh toán<select value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)}><option value="cash">Tiền mặt khi nhận món</option><option value="bank_transfer" disabled>Chuyển khoản (chưa cấu hình tài khoản)</option></select></label>
+      <label>Thanh toán<select value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)}><option value="cash">Tiền mặt khi nhận món</option>{bankTransfer&&<option value="bank_transfer">Chuyển khoản ngân hàng · chờ quán xác nhận</option>}</select></label>
+      {paymentMethod==="bank_transfer"&&bankTransfer&&<div className="transfer-payment"><img src={bankTransfer.qrUrl} alt="Mã QR chuyển khoản của NHÀ HẠT DẺ" width={180} height={180}/><p>{bankTransfer.bankName} · {bankTransfer.accountNumber}</p><p>Chủ tài khoản: <b>{bankTransfer.accountHolder}</b></p><small>QR đã được cửa hàng xác minh. Đơn hàng vẫn chờ đối soát sau khi đặt.</small></div>}
       <label>Ghi chú<input name="note" maxLength={500}/></label>
       {error && <p className="inline-warning" role="alert">{error}</p>}
       <button className="button button--primary button--full" type="submit" disabled={busy || unavailable || !lines.length}>{busy ? "Đang gửi…" : "Gửi đơn đến quán"}</button>
-      <small>Backend sẽ kiểm tra lại giá, lựa chọn và tồn kho. Chuyển khoản online sẽ mở khi quán cấu hình tài khoản nhận tiền.</small>
+      <small>Backend kiểm tra lại giá, lựa chọn và tồn kho. Chuyển khoản chỉ được xác nhận sau khi quán đối soát tiền vào.</small>
     </form>}
     <form className="tracking-form" onSubmit={lookup}>
       <strong>Tra cứu đơn</strong>

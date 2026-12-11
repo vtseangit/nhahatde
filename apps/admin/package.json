@@ -6,13 +6,16 @@
     "dev": "next dev --port 3001",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test:bank-transfer": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --test src/lib/vietqr.test.mjs"
   },
   "dependencies": {
+    "@nha-hat-de/shared": "workspace:*",
+    "@zxing/library": "^0.23.0",
     "next": "16.5.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "@nha-hat-de/shared": "workspace:*"
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",

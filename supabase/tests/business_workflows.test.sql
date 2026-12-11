@@ -1,5 +1,5 @@
 begin;
-select plan(37);
+select plan(40);
 
 insert into auth.users(id,aud,role,email,encrypted_password,email_confirmed_at,created_at,updated_at) values
  ('00000000-0000-0000-0000-000000000701','authenticated','authenticated','workflow-owner@example.invalid','',now(),now(),now()),
@@ -54,7 +54,10 @@ select is((select status::text from public.payments where order_id=(select resul
 select throws_ok($$select public.create_pos_order('[{"variant_id":"00000000-0000-0000-0000-000000000731","quantity":20,"option_ids":[]}]'::jsonb,'pickup','cash',repeat('d',64),null,null)$$,'23514',null,'second request cannot reserve unavailable stock');
 
 update public.store_settings set is_accepting_orders=true,business_hours_start='00:00',business_hours_end='23:59:59' where id=1;
-select is((public.place_online_order('[{"variant_id":"00000000-0000-0000-0000-000000000731","quantity":1,"option_ids":[]}]'::jsonb,'Guest','0373000000',null,'bank_transfer',repeat('e',64),null) ->> 'status'),'placed','online guest order is created by RPC');
+select throws_ok($$select public.place_online_order('[]'::jsonb,'Guest','0373000000',null,'bank_transfer',repeat('q',64),null)$$,'22023',null,'online bank transfer is rejected until an Owner configures a receiving account');
+select lives_ok($$select public.save_bank_transfer_settings('Test Bank','970436','123456789','TEST OWNER','payment/00000000-0000-0000-0000-000000000007.png',repeat('x',60))$$,'Owner can configure the bank account and verified QR payload');
+select throws_ok($$select public.place_online_order('[]'::jsonb,'Guest','0373000000',null,'bank_transfer',repeat('r',64),null,'00000000-0000-0000-0000-000000000000'::uuid)$$,'22023',null,'stale checkout cannot create a transfer order after account settings change');
+select is((public.place_online_order('[{"variant_id":"00000000-0000-0000-0000-000000000731","quantity":1,"option_ids":[]}]'::jsonb,'Guest','0373000000',null,'bank_transfer',repeat('e',64),null,(select config_version from public.bank_transfer_settings where id=1)) ->> 'status'),'placed','online guest order is created with current bank settings');
 select is((select status::text from public.payments where order_id=(select result_order_id from public.idempotency_keys where scope='online' and actor_key='guest:'||encode(extensions.digest(convert_to('0373000000','UTF8'),'sha256'),'hex') and idempotency_key=encode(extensions.digest(convert_to(repeat('e',64),'UTF8'),'sha256'),'hex'))),'pending','guest transfer remains pending');
 select is((public.get_public_order_status((select order_number from public.orders where public_token_hash=extensions.digest(convert_to(repeat('e',64),'UTF8'),'sha256')),repeat('e',64))->>'status'),'placed','tracking token reads minimal public order status');
 select is(public.get_public_order_status(1,repeat('f',64))->>'error_code','not_found','wrong tracking token reveals no order');

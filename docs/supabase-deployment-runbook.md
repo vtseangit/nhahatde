@@ -4,7 +4,7 @@ This runbook does not apply anything automatically. The repository contains prop
 
 ## What is known
 
-- Local files, in order: `20261210000100_initial_store_schema.sql`, `20261211000100_order_and_inventory_workflows.sql`, then `20261211000200_confirmed_menu_seed.sql`.
+- Local migrations run in filename order from `20261210000100_initial_store_schema.sql` through `20261211000700_bank_transfer_settings.sql`. The full ordered list is in the Apply section below.
 - A previous read-only catalog request returned `PGRST205`. That says PostgREST could not resolve the requested relation from its current schema cache. It does not tell us whether the SQL migration ran.
 - Hosted migration history, PostgreSQL objects, grants/RLS, and RPC behavior remain unverified until checked against the project.
 - Online ordering is seeded closed. It needs Owner configuration, active recipes, canonical inventory and stock before checkout can succeed.
@@ -39,12 +39,17 @@ For a new, empty project only, after confirming the project ref and backup, open
 1. `supabase/migrations/20261210000100_initial_store_schema.sql`
 2. `supabase/migrations/20261211000100_order_and_inventory_workflows.sql`
 3. `supabase/migrations/20261211000200_confirmed_menu_seed.sql`
+4. `supabase/migrations/20261211000300_harden_order_write_permissions.sql`
+5. `supabase/migrations/20261211000400_restrict_owner_order_rpc_exec.sql`
+6. `supabase/migrations/20261211000500_restrict_owner_rpc_exec.sql`
+7. `supabase/migrations/20261211000600_save_product_recipes.sql`
+8. `supabase/migrations/20261211000700_bank_transfer_settings.sql`
 
 The initial and workflow migrations are one-time scripts, not rerunnable migrations. Run each exactly once and record its success. Only the catalog seed is conflict-safe to rerun; it uses `ON CONFLICT DO NOTHING` and will not update existing Owner-edited rows.
 
 Each file has an explicit transaction. Wait for a successful result before running the next file. If a statement errors before `COMMIT`, stop and inspect the error; do not continue with later files. Do not run tests against the hosted project.
 
-The seed uses `ON CONFLICT DO NOTHING`, so rerunning it does not replace a price or other row already edited by the Owner. Review any conflicting slug manually. It creates no paid variants for drinks without confirmed prices, and the milk-tea combo remains inactive until its composition and recipe are configured.
+The seed uses `ON CONFLICT DO NOTHING`, so rerunning it does not replace a price or other row already edited by the Owner. Review any conflicting slug manually. It creates no paid variants for drinks without confirmed prices, and the milk-tea combo remains inactive until its composition and recipe are configured. Bank-transfer settings contain no seed row: the receiving account starts empty, transfer checkout stays disabled, and the Owner must upload a QR that passes the server-side VietQR checks in Admin Settings.
 
 ## Verify PostgreSQL objects and migration state
 

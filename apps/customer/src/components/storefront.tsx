@@ -261,6 +261,8 @@ function ProductDialog({
   );
 }
 
+export type BankTransferDetails={bankName:string;bankBin:string;accountNumber:string;accountHolder:string;qrUrl:string;configVersion:string};
+
 function CartDrawer({
   lines,
   catalog,
@@ -269,6 +271,7 @@ function CartDrawer({
   onRemove,
   receipt,
   onOrderCreated,
+  bankTransfer,
 }: {
   lines: CartLine[];
   catalog: PublicCatalog | null;
@@ -277,6 +280,7 @@ function CartDrawer({
   onRemove: (key: string) => void;
   receipt: OnlineOrderReceipt | null;
   onOrderCreated: (receipt: OnlineOrderReceipt) => void;
+  bankTransfer:BankTransferDetails|null;
 }) {
   const products = catalog?.products ?? [];
   const details = lines.map((line) => {
@@ -325,13 +329,13 @@ function CartDrawer({
             </div>
           </>
         )}
-        <OnlineCheckout lines={lines} catalog={catalog} unavailable={unavailable} receipt={receipt} onOrderCreated={onOrderCreated}/>
+        <OnlineCheckout lines={lines} catalog={catalog} unavailable={unavailable} receipt={receipt} onOrderCreated={onOrderCreated} bankTransfer={bankTransfer}/>
       </aside>
     </div>
   );
 }
 
-export default function Storefront() {
+export default function Storefront({bankTransfer}:{bankTransfer:BankTransferDetails|null}) {
   const catalogState = useSyncExternalStore(subscribeCatalog, getCatalogSnapshot, getServerCatalogSnapshot);
   const catalog = catalogState.status === "ready" ? catalogState.data : null;
   const loading = catalogState.status === "idle" || catalogState.status === "loading";
@@ -470,7 +474,7 @@ export default function Storefront() {
 
       {notice && <div className="toast" role="status">✓ {notice}</div>}
       {selectedProduct && <ProductDialog product={selectedProduct} categoryName={catalog?.categories.find((category) => category.id === selectedProduct.categoryId)?.name ?? ""} onClose={() => setSelectedProduct(null)} onAdd={addLine} />}
-      {cartOpen && <CartDrawer lines={cart} catalog={catalog} onClose={() => setCartOpen(false)} onChangeQuantity={changeQuantity} onRemove={(key) => updateCart((current) => current.filter((line) => line.key !== key))} receipt={orderReceipt} onOrderCreated={(receipt) => { setOrderReceipt(receipt); updateCart(() => []); }} />}
+      {cartOpen && <CartDrawer lines={cart} catalog={catalog} bankTransfer={bankTransfer} onClose={() => setCartOpen(false)} onChangeQuantity={changeQuantity} onRemove={(key) => updateCart((current) => current.filter((line) => line.key !== key))} receipt={orderReceipt} onOrderCreated={(receipt) => { setOrderReceipt(receipt); updateCart(() => []); }} />}
     </main>
   );
 }

@@ -1,9 +1,14 @@
 begin;
-select plan(36);
+select plan(46);
 
 select has_table('public','orders','orders table exists');
 select has_table('public','inventory_ledger','inventory ledger exists');
 select has_table('public','table_sessions','table sessions exist');
+select has_table('public','bank_transfer_settings','bank transfer settings table exists');
+select is((select count(*)::integer from public.bank_transfer_settings),0,'bank transfer settings start empty');
+select ok((select public from storage.buckets where id='payment-qr'),'payment QR bucket is public-read');
+select ok((select file_size_limit=2097152 and allowed_mime_types @> array['image/png','image/jpeg','image/webp'] from storage.buckets where id='payment-qr'),'payment QR storage enforces a 2 MB image-type allowlist');
+select is((select count(*)::integer from pg_catalog.pg_policies where schemaname='storage' and tablename='objects' and policyname in ('payment_qr_owner_select','payment_qr_owner_insert','payment_qr_owner_update','payment_qr_owner_delete')),4,'QR storage mutations are restricted by Owner-only policies');
 select ok(
   not has_table_privilege('authenticated','public.orders','INSERT')
   and not has_any_column_privilege('authenticated','public.orders','INSERT')
@@ -63,6 +68,9 @@ set local role anon;
 select is((select count(*)::integer from public.orders),0,'anonymous cannot read orders');
 select is((select count(*)::integer from public.categories where slug='public-category'),1,'anonymous can read active catalog');
 select is((select store_name from public.storefront_settings limit 1),'NHÀ HẠT DẺ','anonymous can read the public store name');
+select is((select count(*)::integer from public.storefront_bank_transfer),0,'anonymous sees no bank details before Owner configuration');
+select throws_ok($$select account_number from public.bank_transfer_settings$$,'42501',null,'anonymous cannot read private bank settings');
+select throws_ok($$select public.save_bank_transfer_settings('Bank','970436','1234','Holder','payment/00000000-0000-0000-0000-000000000007.png',repeat('x',60))$$,'42501',null,'anonymous cannot change bank settings');
 select throws_ok($$select phone from public.store_settings$$,'42501',null,'anonymous cannot read operational store settings');
 select throws_ok($$insert into public.orders(channel,fulfillment,status,subtotal_vnd,total_vnd) values('pos','pickup','draft',0,0)$$,'42501',null,'anonymous cannot create orders directly');
 select throws_ok($$update public.orders set status='completed' where id='00000000-0000-0000-0000-000000000301'$$,'42501',null,'anonymous cannot update orders directly');
@@ -74,6 +82,7 @@ set local request.jwt.claim.sub = '00000000-0000-0000-0000-000000000102';
 set local request.jwt.claim.role = 'authenticated';
 set local role authenticated;
 select is((select count(*)::integer from public.orders),0,'non-owner cannot read orders');
+select is((select count(*)::integer from public.bank_transfer_settings),0,'non-owner cannot read private bank settings');
 select throws_ok($$select public.transition_order('00000000-0000-0000-0000-000000000301','accepted')$$,'42501',null,'non-owner cannot call transition RPC');
 select throws_ok($$update public.orders set status='completed' where id='00000000-0000-0000-0000-000000000301'$$,'42501',null,'customer cannot update orders directly');
 reset role;
@@ -87,6 +96,7 @@ select is((select status::text from public.orders where id='00000000-0000-0000-0
 select is((select status::text from public.transition_order('00000000-0000-0000-0000-000000000301','accepted')), 'accepted','owner can transition valid order');
 select throws_ok($$select public.transition_order('00000000-0000-0000-0000-000000000301','completed')$$,'22023',null,'invalid transition is rejected');
 select is((select status::text from public.transition_payment('00000000-0000-0000-0000-000000000401','captured')), 'captured','owner can capture a pending payment');
+select is((select count(*)::integer from public.audit_logs where action='payment.transition' and entity_id='00000000-0000-0000-0000-000000000401'),1,'manual payment confirmation writes an audit event');
 select throws_ok($$select public.transition_payment('00000000-0000-0000-0000-000000000401','pending')$$,'22023',null,'invalid payment transition is rejected');
 select is((select status::text from public.transition_table_session('00000000-0000-0000-0000-000000000501','closing')), 'closing','owner can begin closing a table session');
 select is((select status::text from public.transition_table_session('00000000-0000-0000-0000-000000000501','closed')), 'closed','owner can close a table session');
@@ -101,15 +111,15 @@ select ok(
    where p.oid in (
      'public.transition_order(uuid,public.order_status,text)'::regprocedure,
      'public.create_pos_order(jsonb,public.fulfillment_type,public.payment_method,text,uuid,text)'::regprocedure,
-     'public.place_online_order(jsonb,text,text,text,public.payment_method,text,text)'::regprocedure
+     'public.place_online_order(jsonb,text,text,text,public.payment_method,text,text,uuid)'::regprocedure
    )
   ),
   'order-writing RPCs remain SECURITY DEFINER with safe search_path and owner DML access'
 );
 select ok(has_function_privilege('authenticated','public.transition_order(uuid,public.order_status,text)','EXECUTE'),'authenticated can execute transition_order');
 select ok(has_function_privilege('authenticated','public.create_pos_order(jsonb,public.fulfillment_type,public.payment_method,text,uuid,text)','EXECUTE'),'authenticated can execute create_pos_order');
-select ok(has_function_privilege('anon','public.place_online_order(jsonb,text,text,text,public.payment_method,text,text)','EXECUTE'),'anon can execute place_online_order');
-select ok(has_function_privilege('authenticated','public.place_online_order(jsonb,text,text,text,public.payment_method,text,text)','EXECUTE'),'authenticated can execute place_online_order');
+select ok(has_function_privilege('anon','public.place_online_order(jsonb,text,text,text,public.payment_method,text,text,uuid)','EXECUTE'),'anon can execute place_online_order');
+select ok(has_function_privilege('authenticated','public.place_online_order(jsonb,text,text,text,public.payment_method,text,text,uuid)','EXECUTE'),'authenticated can execute place_online_order');
 select ok(
   not exists (
     select 1 from pg_catalog.pg_proc p

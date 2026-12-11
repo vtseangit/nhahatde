@@ -45,6 +45,9 @@ jobs:
       - name: Install locked dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Verify VietQR upload validation
+        run: pnpm --filter @nha-hat-de/admin test:bank-transfer
+
       - name: Install pinned Supabase CLI
         uses: supabase/setup-cli@v1
         with:
