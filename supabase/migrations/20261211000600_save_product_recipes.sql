@@ -5,7 +5,8 @@ returns uuid language plpgsql security definer set search_path = '' as $$
 declare
   v_recipe_id uuid;
   v_version integer;
-  v_now timestamptz := clock_timestamp();
+  -- Match the transaction timestamp used by order placement eligibility checks.
+  v_now timestamptz := now();
 begin
   if not public.is_store_owner() then
     raise exception 'not authorized' using errcode='42501';
