@@ -17,7 +17,8 @@ insert into public.dining_tables(id,name,capacity) values
  ('00000000-0000-0000-0000-000000000761','Workflow table A',2),
  ('00000000-0000-0000-0000-000000000762','Workflow table B',2),
  ('00000000-0000-0000-0000-000000000763','Workflow table C',2),
- ('00000000-0000-0000-0000-000000000764','Workflow table D',2);
+ ('00000000-0000-0000-0000-000000000764','Workflow table D',2),
+ ('00000000-0000-0000-0000-000000000765','Workflow table E',2);
 
 set local request.jwt.claim.sub = '00000000-0000-0000-0000-000000000702';
 set local request.jwt.claim.role = 'authenticated';

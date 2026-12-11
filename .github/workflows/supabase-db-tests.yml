@@ -20,23 +20,23 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 24.22.0
 
       - name: Set up pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v5
         with:
           version: 11.25.0
           run_install: false
 
       - name: Set up pnpm cache
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 24.22.0
           cache: pnpm
@@ -49,7 +49,7 @@ jobs:
         run: pnpm --filter @nha-hat-de/admin test:bank-transfer
 
       - name: Install pinned Supabase CLI
-        uses: supabase/setup-cli@v1
+        uses: supabase/setup-cli@v3
         with:
           version: 3.6.0
 
@@ -67,7 +67,7 @@ jobs:
 
       - name: Upload database test output
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: supabase-db-tests-${{ github.run_id }}-${{ github.run_attempt }}
           path: supabase-db-tests.log
