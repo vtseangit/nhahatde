@@ -1,5 +1,5 @@
 begin;
-select plan(28);
+select plan(33);
 
 select has_table('public','orders','orders table exists');
 select has_table('public','inventory_ledger','inventory ledger exists');
@@ -104,15 +104,12 @@ select ok(
   ),
   'order-writing RPCs remain SECURITY DEFINER with safe search_path and owner DML access'
 );
-select ok(
-  has_function_privilege('authenticated','public.transition_order(uuid,public.order_status,text)','EXECUTE')
-  and has_function_privilege('authenticated','public.create_pos_order(jsonb,public.fulfillment_type,public.payment_method,text,uuid,text)','EXECUTE')
-  and has_function_privilege('anon','public.place_online_order(jsonb,text,text,text,public.payment_method,text,text)','EXECUTE')
-  and has_function_privilege('authenticated','public.place_online_order(jsonb,text,text,text,public.payment_method,text,text)','EXECUTE')
-  and not has_function_privilege('anon','public.transition_order(uuid,public.order_status,text)','EXECUTE')
-  and not has_function_privilege('anon','public.create_pos_order(jsonb,public.fulfillment_type,public.payment_method,text,uuid,text)','EXECUTE'),
-  'RPC execute grants allow intended order flows only'
-);
+select ok(has_function_privilege('authenticated','public.transition_order(uuid,public.order_status,text)','EXECUTE'),'authenticated can execute transition_order');
+select ok(has_function_privilege('authenticated','public.create_pos_order(jsonb,public.fulfillment_type,public.payment_method,text,uuid,text)','EXECUTE'),'authenticated can execute create_pos_order');
+select ok(has_function_privilege('anon','public.place_online_order(jsonb,text,text,text,public.payment_method,text,text)','EXECUTE'),'anon can execute place_online_order');
+select ok(has_function_privilege('authenticated','public.place_online_order(jsonb,text,text,text,public.payment_method,text,text)','EXECUTE'),'authenticated can execute place_online_order');
+select ok(not has_function_privilege('anon','public.transition_order(uuid,public.order_status,text)','EXECUTE'),'anon cannot execute transition_order');
+select ok(not has_function_privilege('anon','public.create_pos_order(jsonb,public.fulfillment_type,public.payment_method,text,uuid,text)','EXECUTE'),'anon cannot execute create_pos_order');
 reset role;
 
 select * from finish();
