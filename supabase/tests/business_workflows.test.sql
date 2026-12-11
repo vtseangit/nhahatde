@@ -1,5 +1,5 @@
 begin;
-select plan(35);
+select plan(37);
 
 insert into auth.users(id,aud,role,email,encrypted_password,email_confirmed_at,created_at,updated_at) values
  ('00000000-0000-0000-0000-000000000701','authenticated','authenticated','workflow-owner@example.invalid','',now(),now(),now()),
@@ -33,6 +33,8 @@ reset role;
 set local request.jwt.claim.sub = '00000000-0000-0000-0000-000000000701';
 set local role authenticated;
 select lives_ok($$select public.post_inventory_movement('00000000-0000-0000-0000-000000000741','receipt',100,'g',100,'test','opening','workflow-opening-key')$$,'owner can post canonical inventory receipt');
+select lives_ok($$select public.save_product_recipe('00000000-0000-0000-0000-000000000731','[{"ingredient_id":"00000000-0000-0000-0000-000000000741","quantity":5,"unit":"g"}]'::jsonb)$$,'Owner saves a validated recipe version through the RPC');
+select is((select version from public.recipes where product_variant_id='00000000-0000-0000-0000-000000000731' and is_active),2,'recipe edit activates the next immutable version');
 
 select is((public.create_pos_order('[{"variant_id":"00000000-0000-0000-0000-000000000731","quantity":2,"option_ids":[],"unit_price_vnd":1}]'::jsonb,'pickup','cash',repeat('b',64),null,'test') ->> 'total_vnd')::bigint,20000::bigint,'POS total comes from database price, not client price');
 select is((public.create_pos_order('[{"variant_id":"00000000-0000-0000-0000-000000000731","quantity":2,"option_ids":[],"unit_price_vnd":1}]'::jsonb,'pickup','cash',repeat('b',64),null,'test') ->> 'replayed')::boolean,true,'same POS idempotency request replays existing result');

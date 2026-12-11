@@ -141,7 +141,8 @@ select ok(
       'public.open_table_session(uuid[],text)'::regprocedure,
       'public.merge_table_sessions(uuid,uuid,text)'::regprocedure,
       'public.split_table_from_session(uuid,uuid,text)'::regprocedure,
-      'public.move_table_between_sessions(uuid,uuid,uuid,text)'::regprocedure
+      'public.move_table_between_sessions(uuid,uuid,uuid,text)'::regprocedure,
+      'public.save_product_recipe(uuid,jsonb)'::regprocedure
     )
       and acl.privilege_type='EXECUTE'
       and acl.grantee in (0,(select oid from pg_catalog.pg_roles where rolname='anon'))
