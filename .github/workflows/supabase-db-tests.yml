@@ -28,6 +28,7 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: 24.22.0
+          package-manager-cache: false
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v5
@@ -41,6 +42,7 @@ jobs:
           node-version: 24.22.0
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
+          package-manager-cache: false
 
       - name: Install locked dependencies
         run: pnpm install --frozen-lockfile
