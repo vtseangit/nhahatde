@@ -71,11 +71,11 @@ export default function OnlineCheckout({ lines, catalog, unavailable, receipt, o
       <strong>Thông tin nhận món</strong>
       <label>Họ tên<input name="guest_name" maxLength={120} required autoComplete="name"/></label>
       <label>Số điện thoại<input name="guest_phone" type="tel" maxLength={32} required autoComplete="tel"/></label>
-      <label>Thanh toán<select value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)}><option value="cash">Tiền mặt khi nhận món</option><option value="bank_transfer">Chuyển khoản (chờ quán đối soát)</option></select></label>
+      <label>Thanh toán<select value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)}><option value="cash">Tiền mặt khi nhận món</option><option value="bank_transfer" disabled>Chuyển khoản (chưa cấu hình tài khoản)</option></select></label>
       <label>Ghi chú<input name="note" maxLength={500}/></label>
       {error && <p className="inline-warning" role="alert">{error}</p>}
       <button className="button button--primary button--full" type="submit" disabled={busy || unavailable || !lines.length}>{busy ? "Đang gửi…" : "Gửi đơn đến quán"}</button>
-      <small>Backend sẽ kiểm tra lại giá, lựa chọn và tồn kho. Chưa thu tiền online.</small>
+      <small>Backend sẽ kiểm tra lại giá, lựa chọn và tồn kho. Chuyển khoản online sẽ mở khi quán cấu hình tài khoản nhận tiền.</small>
     </form>}
     <form className="tracking-form" onSubmit={lookup}>
       <strong>Tra cứu đơn</strong>

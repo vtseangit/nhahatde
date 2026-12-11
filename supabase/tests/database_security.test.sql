@@ -1,5 +1,5 @@
 begin;
-select plan(35);
+select plan(36);
 
 select has_table('public','orders','orders table exists');
 select has_table('public','inventory_ledger','inventory ledger exists');
@@ -129,6 +129,24 @@ select ok(
       and acl.grantee in (0,(select oid from pg_catalog.pg_roles where rolname='anon'))
   ),
   'create_pos_order has no PUBLIC or direct anon EXECUTE grant'
+);
+select ok(
+  not exists (
+    select 1 from pg_catalog.pg_proc p
+    cross join lateral pg_catalog.aclexplode(coalesce(p.proacl,pg_catalog.acldefault('f',p.proowner))) acl
+    where p.oid in (
+      'public.transition_payment(uuid,public.payment_status,bigint,text)'::regprocedure,
+      'public.transition_table_session(uuid,public.session_status,text)'::regprocedure,
+      'public.post_inventory_movement(uuid,public.inventory_movement_type,numeric,text,bigint,text,text,text,uuid,text)'::regprocedure,
+      'public.open_table_session(uuid[],text)'::regprocedure,
+      'public.merge_table_sessions(uuid,uuid,text)'::regprocedure,
+      'public.split_table_from_session(uuid,uuid,text)'::regprocedure,
+      'public.move_table_between_sessions(uuid,uuid,uuid,text)'::regprocedure
+    )
+      and acl.privilege_type='EXECUTE'
+      and acl.grantee in (0,(select oid from pg_catalog.pg_roles where rolname='anon'))
+  ),
+  'Owner payment, inventory and table RPCs have no PUBLIC or direct anon EXECUTE grant'
 );
 reset role;
 
