@@ -1,4 +1,54 @@
 import { getStoreOwnerClient } from "@nha-hat-de/shared/supabase/auth";
-import { createCategory,createProduct,setProductActive,saveVariant } from "../actions";
-import { ErrorNotice,EmptyState,PageHeading,Panel } from "../components";
-export default async function CatalogPage({searchParams}:{searchParams:Promise<{error?:string}>}){const {error}=await searchParams;const db=await getStoreOwnerClient();const [{data:cats,error:ce},{data:products,error:pe}]=await Promise.all([db.from("categories").select("id,name,slug,is_active,sort_order").order("sort_order"),db.from("products").select("id,name,slug,is_active,category_id,product_variants(id,name,price_vnd,is_active)").order("name")]);return <><PageHeading eyebrow="CATALOG CHUNG" title="Thực đơn" description="Catalog dùng chung với Customer Website."/><ErrorNotice message={error}/><div className="split-grid"><Panel title="Danh mục" detail="Ghi trực tiếp vào categories dưới RLS"><form action={createCategory} className="form-row"><label>Tên<input name="name" required/></label><label>Slug<input name="slug" required pattern="[a-z0-9-]+"/></label><button className="button primary">Thêm danh mục</button></form>{ce?<p className="notice error">Không đọc được danh mục.</p>:!cats?.length?<EmptyState title="Chưa có danh mục" detail="Không tạo sẵn dữ liệu mẫu."/>:<div className="simple-list">{cats.map(c=><div key={c.id}><b>{c.name}</b><span>{c.slug} · {c.is_active?"Đang hiển thị":"Đang ẩn"}</span></div>)}</div>}</Panel><Panel title="Thêm sản phẩm" detail="Sản phẩm và phiên bản giá bắt đầu ở trạng thái ẩn"><form action={createProduct} className="stack-form"><label>Tên<input name="name" required/></label><label>Slug<input name="slug" pattern="[a-z0-9-]+" required/></label><label>Danh mục<select name="category"><option value="">Chưa phân loại</option>{cats?.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><div className="form-row"><label>Tên phiên bản<input name="variant" placeholder="Do cửa hàng xác định"/></label><label>Giá bán (VNĐ)<input name="price" type="number" min="0" step="1" required/></label></div><button className="button primary">Lưu sản phẩm nháp</button></form></Panel></div><Panel title="Sản phẩm và phiên bản" detail="Giá VND; không giả định tồn kho">{pe?<p className="notice error">Không đọc được catalog. Kiểm tra schema Supabase.</p>:!products?.length?<EmptyState title="Catalog trống" detail="Nhập sản phẩm và giá do Owner xác nhận."/>:<div className="product-grid">{products.map(p=><article className="product-card" key={p.id}><div className="product-card-top"><h3>{p.name}</h3><span className={`status-pill ${p.is_active?"active":"paused"}`}>{p.is_active?"Đang bán":"Đang ẩn"}</span></div><p className="muted">/{p.slug}</p>{p.product_variants?.map(v=><form action={saveVariant} className="variant-line" key={v.id}><input type="hidden" name="id" value={v.id}/><input type="hidden" name="product" value={p.id}/><label>{v.name}<input name="price" type="number" min="0" step="1" defaultValue={v.price_vnd}/></label><input type="hidden" name="active" value={String(!v.is_active)}/><button className="button tiny">Lưu giá + {!v.is_active?"bật":"ẩn"}</button></form>)}<form action={setProductActive}><input type="hidden" name="id" value={p.id}/><input type="hidden" name="active" value={String(!p.is_active)}/><button className="button secondary tiny">{p.is_active?"Tạm ẩn":"Bật bán"}</button></form></article>)}</div>}</Panel><div className="notice warning">Hình ảnh, chỉnh giá, size/options/topping và combo chưa có giao diện. Chỉ bật bán sau khi hoàn thiện giá và dữ liệu phiên bản.</div></>;}
+import { addProductOption,createCategory,createOptionGroup,createProduct,saveOptionGroup,saveProductOption,saveVariant,setProductActive } from "../actions";
+import { EmptyState,ErrorNotice,PageHeading,Panel } from "../components";
+
+export default async function CatalogPage({searchParams}:{searchParams:Promise<{error?:string}>}) {
+  const {error}=await searchParams;
+  const db=await getStoreOwnerClient();
+  const [{data:cats,error:ce},{data:products,error:pe},{data:links},{data:optionGroups},{data:options}]=await Promise.all([
+    db.from("categories").select("id,name,slug,is_active,sort_order").order("sort_order"),
+    db.from("products").select("id,name,slug,is_active,category_id,is_combo,product_variants(id,name,price_vnd,is_active)").order("name"),
+    db.from("product_option_groups").select("product_id,option_group_id").order("sort_order"),
+    db.from("option_groups").select("id,name,min_selections,max_selections,is_active,is_required").order("name"),
+    db.from("options").select("id,option_group_id,name,price_delta_vnd,is_active,sort_order").order("sort_order"),
+  ]);
+  const groupsById=new Map((optionGroups??[]).map(group=>[group.id,group]));
+  const optionsByGroup=new Map<string,NonNullable<typeof options>>();
+  for(const option of options??[]){const groupOptions=optionsByGroup.get(option.option_group_id)??[];groupOptions.push(option);optionsByGroup.set(option.option_group_id,groupOptions);}
+  const groupsByProduct=new Map<string,{group:NonNullable<typeof optionGroups>[number];options:NonNullable<typeof options>}[]>();
+  for(const link of links??[]){const group=groupsById.get(link.option_group_id);if(!group)continue;const groups=groupsByProduct.get(link.product_id)??[];groups.push({group,options:optionsByGroup.get(group.id)??[]});groupsByProduct.set(link.product_id,groups);}
+
+  return <>
+    <PageHeading eyebrow="CATALOG CHUNG" title="Thực đơn" description="Catalog dùng chung với Customer Website; giá và lựa chọn do Owner xác nhận."/>
+    <ErrorNotice message={error}/>
+    <div className="split-grid">
+      <Panel title="Danh mục" detail="Không tạo sẵn dữ liệu mẫu">
+        <form action={createCategory} className="form-row"><label>Tên<input name="name" required/></label><label>Slug<input name="slug" required pattern="[a-z0-9-]+"/></label><button className="button primary">Thêm danh mục</button></form>
+        {ce?<p className="notice error">Không đọc được danh mục.</p>:!cats?.length?<EmptyState title="Chưa có danh mục" detail="Tạo danh mục do cửa hàng xác nhận."/>:<div className="simple-list">{cats.map(c=><div key={c.id}><b>{c.name}</b><span>{c.slug} · {c.is_active?"Đang hiển thị":"Đang ẩn"}</span></div>)}</div>}
+      </Panel>
+      <Panel title="Thêm sản phẩm" detail="Sản phẩm và giá bắt đầu ở trạng thái ẩn">
+        <form action={createProduct} className="stack-form"><label>Tên<input name="name" required/></label><label>Slug<input name="slug" pattern="[a-z0-9-]+" required/></label><label>Danh mục<select name="category"><option value="">Chưa phân loại</option>{cats?.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><div className="form-row"><label>Tên phiên bản<input name="variant" placeholder="Ví dụ: size do cửa hàng đặt tên"/></label><label>Giá bán (VNĐ)<input name="price" type="number" min="0" step="1" required/></label></div><button className="button primary">Lưu sản phẩm nháp</button></form>
+      </Panel>
+    </div>
+    <Panel title="Sản phẩm, giá và tùy chọn" detail="Chỉ bật nhóm sau khi đã thêm đủ lựa chọn; sản phẩm mới luôn ẩn">
+      {pe?<p className="notice error">Không đọc được catalog. Kiểm tra schema Supabase.</p>:!products?.length?<EmptyState title="Catalog trống" detail="Nhập sản phẩm và giá do Owner xác nhận."/>:<div className="product-grid">{products.map(product=>{
+        const productGroups=groupsByProduct.get(product.id)??[];
+        return <article className="product-card" key={product.id}>
+          <div className="product-card-top"><h3>{product.name}</h3><span className={`status-pill ${product.is_active?"active":"paused"}`}>{product.is_active?"Đang bán":"Đang ẩn"}</span></div>
+          <p className="muted">/{product.slug}</p>
+          {product.product_variants?.map(variant=><form action={saveVariant} className="variant-line" key={variant.id}><input type="hidden" name="id" value={variant.id}/><input type="hidden" name="product" value={product.id}/><label>{variant.name}<input name="price" type="number" min="0" step="1" defaultValue={variant.price_vnd}/></label><input type="hidden" name="active" value={String(!variant.is_active)}/><button className="button tiny">Lưu giá + {!variant.is_active?"bật":"ẩn"}</button></form>)}
+          {!product.is_combo&&<details><summary>Tùy chọn món ({productGroups.length} nhóm)</summary>
+            {productGroups.map(({group,options:groupOptions})=><section className="panel" key={group.id}>
+              <form action={saveOptionGroup} className="stack-form"><input type="hidden" name="product" value={product.id}/><input type="hidden" name="group" value={group.id}/><div className="form-row"><label>Tên nhóm<input name="name" defaultValue={group.name} required/></label><label>Chọn tối thiểu<input name="min" type="number" min="0" max="20" defaultValue={group.min_selections} required/></label><label>Tối đa<input name="max" type="number" min="1" max="20" defaultValue={group.max_selections} required/></label></div><input type="hidden" name="active" value={String(!group.is_active)}/><button className="button tiny">{group.is_active?"Tạm ẩn nhóm":"Lưu và bật nhóm"}</button></form>
+              {groupOptions.map(option=><form action={saveProductOption} className="variant-line" key={option.id}><input type="hidden" name="product" value={product.id}/><input type="hidden" name="group" value={group.id}/><input type="hidden" name="option" value={option.id}/><label>{option.is_active?"Lựa chọn":"Đang ẩn"}<input name="name" defaultValue={option.name} required/></label><label>Phụ thu VND<input name="price" type="number" min="0" step="1" defaultValue={option.price_delta_vnd} required/></label><input type="hidden" name="active" value={String(!option.is_active)}/><button className="button tiny">Lưu + {option.is_active?"ẩn":"bật"}</button></form>)}
+              <form action={addProductOption} className="form-row"><input type="hidden" name="product" value={product.id}/><input type="hidden" name="group" value={group.id}/><label>Tên lựa chọn<input name="name" required/></label><label>Phụ thu VND<input name="price" type="number" min="0" step="1" defaultValue="0" required/></label><button className="button secondary tiny">Thêm lựa chọn</button></form>
+            </section>)}
+            <form action={createOptionGroup} className="stack-form"><input type="hidden" name="product" value={product.id}/><label>Tên nhóm mới<input name="name" placeholder="Ví dụ: Độ cay" required/></label><div className="form-row"><label>Chọn tối thiểu<input name="min" type="number" min="0" max="20" defaultValue="0" required/></label><label>Tối đa<input name="max" type="number" min="1" max="20" defaultValue="1" required/></label></div><button className="button secondary tiny">Thêm nhóm tùy chọn</button></form>
+          </details>}
+          <form action={setProductActive}><input type="hidden" name="id" value={product.id}/><input type="hidden" name="active" value={String(!product.is_active)}/><button className="button secondary tiny">{product.is_active?"Tạm ẩn sản phẩm":"Bật bán"}</button></form>
+        </article>;
+      })}</div>}
+    </Panel>
+    <div className="notice warning">Combo chưa có giao diện cấu hình thành phần; sản phẩm combo được giữ ẩn.</div>
+  </>;
+}
