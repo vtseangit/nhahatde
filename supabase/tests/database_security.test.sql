@@ -1,5 +1,5 @@
 begin;
-select plan(33);
+select plan(35);
 
 select has_table('public','orders','orders table exists');
 select has_table('public','inventory_ledger','inventory ledger exists');
@@ -66,6 +66,8 @@ select is((select store_name from public.storefront_settings limit 1),'NHÀ HẠ
 select throws_ok($$select phone from public.store_settings$$,'42501',null,'anonymous cannot read operational store settings');
 select throws_ok($$insert into public.orders(channel,fulfillment,status,subtotal_vnd,total_vnd) values('pos','pickup','draft',0,0)$$,'42501',null,'anonymous cannot create orders directly');
 select throws_ok($$update public.orders set status='completed' where id='00000000-0000-0000-0000-000000000301'$$,'42501',null,'anonymous cannot update orders directly');
+select throws_ok($$select public.transition_order('00000000-0000-0000-0000-000000000301','accepted')$$,'42501',null,'anonymous cannot use the transition RPC');
+select throws_ok($$select public.create_pos_order('[]'::jsonb,'pickup','cash',repeat('a',32),null,null)$$,'42501',null,'anonymous cannot create a POS order');
 reset role;
 
 set local request.jwt.claim.sub = '00000000-0000-0000-0000-000000000102';
@@ -108,8 +110,26 @@ select ok(has_function_privilege('authenticated','public.transition_order(uuid,p
 select ok(has_function_privilege('authenticated','public.create_pos_order(jsonb,public.fulfillment_type,public.payment_method,text,uuid,text)','EXECUTE'),'authenticated can execute create_pos_order');
 select ok(has_function_privilege('anon','public.place_online_order(jsonb,text,text,text,public.payment_method,text,text)','EXECUTE'),'anon can execute place_online_order');
 select ok(has_function_privilege('authenticated','public.place_online_order(jsonb,text,text,text,public.payment_method,text,text)','EXECUTE'),'authenticated can execute place_online_order');
-select ok(not has_function_privilege('anon','public.transition_order(uuid,public.order_status,text)','EXECUTE'),'anon cannot execute transition_order');
-select ok(not has_function_privilege('anon','public.create_pos_order(jsonb,public.fulfillment_type,public.payment_method,text,uuid,text)','EXECUTE'),'anon cannot execute create_pos_order');
+select ok(
+  not exists (
+    select 1 from pg_catalog.pg_proc p
+    cross join lateral pg_catalog.aclexplode(coalesce(p.proacl,pg_catalog.acldefault('f',p.proowner))) acl
+    where p.oid='public.transition_order(uuid,public.order_status,text)'::regprocedure
+      and acl.privilege_type='EXECUTE'
+      and acl.grantee in (0,(select oid from pg_catalog.pg_roles where rolname='anon'))
+  ),
+  'transition_order has no PUBLIC or direct anon EXECUTE grant'
+);
+select ok(
+  not exists (
+    select 1 from pg_catalog.pg_proc p
+    cross join lateral pg_catalog.aclexplode(coalesce(p.proacl,pg_catalog.acldefault('f',p.proowner))) acl
+    where p.oid='public.create_pos_order(jsonb,public.fulfillment_type,public.payment_method,text,uuid,text)'::regprocedure
+      and acl.privilege_type='EXECUTE'
+      and acl.grantee in (0,(select oid from pg_catalog.pg_roles where rolname='anon'))
+  ),
+  'create_pos_order has no PUBLIC or direct anon EXECUTE grant'
+);
 reset role;
 
 select * from finish();
