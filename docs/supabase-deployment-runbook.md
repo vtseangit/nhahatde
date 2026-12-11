@@ -4,7 +4,7 @@ This runbook does not apply anything automatically. The repository contains prop
 
 ## What is known
 
-- Local migrations run in filename order from `20261210000100_initial_store_schema.sql` through `20261211000700_bank_transfer_settings.sql`. The full ordered list is in the Apply section below.
+- Local migrations run in filename order from `20261210000100_initial_store_schema.sql` through `20261211000800_storefront_operational_settings.sql`. The full ordered list is in the Apply section below.
 - A previous read-only catalog request returned `PGRST205`. That says PostgREST could not resolve the requested relation from its current schema cache. It does not tell us whether the SQL migration ran.
 - Hosted migration history, PostgreSQL objects, grants/RLS, and RPC behavior remain unverified until checked against the project.
 - Online ordering is seeded closed. It needs Owner configuration, active recipes, canonical inventory and stock before checkout can succeed.
@@ -44,6 +44,7 @@ For a new, empty project only, after confirming the project ref and backup, open
 6. `supabase/migrations/20261211000500_restrict_owner_rpc_exec.sql`
 7. `supabase/migrations/20261211000600_save_product_recipes.sql`
 8. `supabase/migrations/20261211000700_bank_transfer_settings.sql`
+9. `supabase/migrations/20261211000800_storefront_operational_settings.sql`
 
 The initial and workflow migrations are one-time scripts, not rerunnable migrations. Run each exactly once and record its success. Only the catalog seed is conflict-safe to rerun; it uses `ON CONFLICT DO NOTHING` and will not update existing Owner-edited rows.
 
@@ -53,17 +54,18 @@ The seed uses `ON CONFLICT DO NOTHING`, so rerunning it does not replace a price
 
 ## Verify PostgreSQL objects and migration state
 
-The SQL Editor verifies database objects, not PostgREST. After all eight scripts succeed, check:
+The SQL Editor verifies database objects, not PostgREST. After all nine scripts succeed, check:
 
 ```sql
 select to_regclass('public.categories') as categories,
        to_regclass('public.orders') as orders,
        to_regclass('public.ingredient_unit_conversions') as unit_conversions,
        to_regclass('public.order_stock_reservations') as stock_reservations,
-       to_regclass('public.storefront_settings') as public_store_settings;
+       to_regclass('public.storefront_settings') as public_store_settings,
+       to_regclass('public.storefront_tables') as public_available_tables;
 
 select to_regprocedure('public.create_pos_order(jsonb,public.fulfillment_type,public.payment_method,text,uuid,text)') as pos_rpc,
-       to_regprocedure('public.place_online_order(jsonb,text,text,text,public.payment_method,text,text,uuid)') as online_rpc,
+       to_regprocedure('public.place_online_order(jsonb,public.fulfillment_type,text,text,text,public.payment_method,text,text,uuid,uuid)') as online_rpc,
        to_regprocedure('public.get_public_order_status(bigint,text)') as tracking_rpc;
 
 select slug, is_active from public.products order by slug;
@@ -97,12 +99,12 @@ from pg_policies where schemaname='public'
   and tablename in ('orders','customers','inventory_ledger','order_stock_reservations')
 order by tablename, policyname;
 
-select has_function_privilege('anon','public.place_online_order(jsonb,text,text,text,public.payment_method,text,text,uuid)','EXECUTE') as guest_checkout_execute,
+select has_function_privilege('anon','public.place_online_order(jsonb,public.fulfillment_type,text,text,text,public.payment_method,text,text,uuid,uuid)','EXECUTE') as guest_checkout_execute,
        has_function_privilege('anon','public.create_pos_order(jsonb,public.fulfillment_type,public.payment_method,text,uuid,text)','EXECUTE') as anon_pos_execute,
        has_function_privilege('authenticated','public.create_pos_order(jsonb,public.fulfillment_type,public.payment_method,text,uuid,text)','EXECUTE') as authenticated_pos_execute;
 ```
 
-Expected: RLS enabled; Owner policies present; anonymous access to `store_settings` is false and access to the name-only `storefront_settings` view is true; anonymous checkout execute is true; anonymous POS execute is false; authenticated POS execute is true, while the function itself rejects anyone who is not the database-backed Owner.
+Expected: RLS enabled; Owner policies present; anonymous access to `store_settings` is false and access to `storefront_settings` is true; anonymous checkout execute is true; anonymous POS execute is false; authenticated POS execute is true, while the function itself rejects anyone who is not the database-backed Owner. The public storefront views expose only configured store name/address, enabled bank-transfer details, and active unoccupied table names/IDs.
 
 ## Refresh and verify PostgREST
 
@@ -133,11 +135,11 @@ The seeded store starts with `is_accepting_orders = false`. After catalog, recip
 1. Confirm Dashboard project ref `gzskvmhgillocxzifjxb`; stop on any mismatch.
 2. Confirm and record the usable backup/PITR restore point timestamp.
 3. Run the preflight `to_regclass` and migration-history queries above. If any application table exists, or prior migration state is unclear, stop and compare the hosted schema before considering a reviewed forward migration.
-4. On a new empty project only, run all eight migrations in the exact order listed above, one at a time. Stop at the first error.
+4. On a new empty project only, run all nine migrations in the exact order listed above, one at a time. Stop at the first error.
 5. Run the post-migration object, menu, RLS and function privilege queries above. Confirm every catalog value against owner-provided source data; do not rely on sample values as business truth.
 6. Run `notify pgrst, 'reload schema';` only after PostgreSQL objects and grants pass. Verify catalog reads from the Customer Website.
 7. Keep online orders disabled until recipe, conversion, opening stock and costs are entered and reviewed. Run SQL workflow tests on a local Supabase stack; never use the hosted project as the test database.
 
 ## Remaining production requirements
 
-No payment-provider adapter/webhook, address collection, combo component choices, option-specific ingredient recipes, automatic expired-reservation cleanup, store address, or low-stock threshold was supplied/configured. Do not enable operations that depend on these until their data and rules are reviewed.
+The migration set now supports optional public dine-in table selection, fixed combo components reserved through their active component recipes, Owner-defined low-stock thresholds, public store address, disabled-by-default bank transfer, and immutable payment-instruction snapshots for new orders. Existing payments are deliberately not backfilled with bank details. No payment-provider adapter/webhook or option-specific ingredient recipes are implemented; transfers remain pending for manual reconciliation. Production schema and settings must still be verified in the intended Supabase project before launch.

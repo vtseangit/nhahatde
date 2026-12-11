@@ -15,7 +15,7 @@ This checklist prepares a controlled launch; it does not deploy, migrate, or con
 1. Verify the selected project reference, name and region in the Dashboard. Stop if they differ from the approved target.
 2. Confirm a recent backup/PITR restore point and record its timestamp. Verify the recovery procedure before applying schema changes.
 3. Run the read-only preflight and inspect migration history using `docs/supabase-deployment-runbook.md`. If any application tables exist, history is missing, or state is ambiguous, do not replay the initial migration; compare hosted schema and prepare a reviewed forward migration.
-4. For a confirmed empty project only, apply the eight migrations in the runbook order, one at a time, stopping on any error. Do not run pgTAP against hosted production.
+4. For a confirmed empty project only, apply the nine migrations in the runbook order, one at a time, stopping on any error. Do not run pgTAP against hosted production.
 5. Verify required tables, RPC signatures, grants, RLS policies and public storefront view with the runbook queries. Reload PostgREST only after these checks pass.
 6. Create/invite the Owner through Supabase Auth. Provision the profile role only through the approved server-side/Dashboard process in `docs/owner-auth-setup.md`; verify a non-owner cannot access operational data.
 7. Confirm `payment-qr` is public only for displaying the validated QR. Confirm image MIME allowlist, 2 MB limit, and Owner-only write policies. Start with no bank settings row; do not enable transfers until the Owner supplies a real account and a matching validated QR.

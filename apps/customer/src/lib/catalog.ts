@@ -29,6 +29,7 @@ export type CatalogVariant = {
   sortOrder: number;
 };
 
+export type ComboComponent = { productName:string; variantName:string; quantity:number };
 export type CatalogProduct = {
   id: string;
   categoryId: string | null;
@@ -39,12 +40,14 @@ export type CatalogProduct = {
   isCombo: boolean;
   comboPriceVnd: number | null;
   comboHasSelectableItems: boolean;
+  comboComponents: ComboComponent[];
   variants: CatalogVariant[];
   optionGroups: CatalogOptionGroup[];
 };
 
 export type PublicCatalog = {
   storeName: string;
+  storeAddress: string | null;
   categories: CatalogCategory[];
   products: CatalogProduct[];
 };
@@ -69,9 +72,9 @@ type GroupRow = {
   is_required: boolean;
 };
 type OptionRow = { id: string; option_group_id: string; name: string; price_delta_vnd: number | string; sort_order: number };
-type ComboRow = { product_id: string; price_vnd: number | string };
-type ComboItemRow = { combo_product_id: string; is_selectable: boolean };
-type StoreRow = { store_name: string };
+type ComboRow = { product_id: string; price_vnd: number | string | null };
+type ComboItemRow = { combo_product_id:string; is_selectable:boolean; quantity:number; product_variants:{name:string;products:{name:string}|{name:string}[]}|{name:string;products:{name:string}|{name:string}[]}[] };
+type StoreRow = { store_name:string; address:string|null };
 
 export class CatalogLoadError extends Error {
   constructor(message: string, readonly kind: "schema" | "network" | "unknown") {
@@ -104,7 +107,7 @@ function throwCatalogError(error: { code?: string; message?: string }): never {
 export async function loadPublicCatalog(): Promise<PublicCatalog> {
   const supabase = createSupabaseBrowserClient();
   const [storeResult, categoryResult, productResult] = await Promise.all([
-    supabase.from("storefront_settings").select("store_name").maybeSingle(),
+    supabase.from("storefront_settings").select("store_name,address").maybeSingle(),
     supabase
       .from("categories")
       .select("id,name,slug,sort_order")
@@ -157,7 +160,7 @@ export async function loadPublicCatalog(): Promise<PublicCatalog> {
     comboProductIds.length
       ? supabase
           .from("combo_items")
-          .select("combo_product_id,is_selectable")
+          .select("combo_product_id,is_selectable,quantity,product_variants(name,products(name))")
           .in("combo_product_id", comboProductIds)
           .returns<ComboItemRow[]>()
       : Promise.resolve({ data: [] as ComboItemRow[], error: null }),
@@ -238,16 +241,23 @@ export async function loadPublicCatalog(): Promise<PublicCatalog> {
   }
 
   const combosById = new Map(
-    (comboResult.data ?? []).map((combo) => [combo.product_id, Number(combo.price_vnd)]),
+    (comboResult.data ?? []).map((combo) => [combo.product_id, combo.price_vnd===null?null:Number(combo.price_vnd)]),
   );
+  const comboComponentsById = new Map<string,ComboComponent[]>();
+  for(const item of comboItemResult.data??[]){
+    const variant=Array.isArray(item.product_variants)?item.product_variants[0]:item.product_variants;
+    const product=variant?(Array.isArray(variant.products)?variant.products[0]:variant.products):null;
+    if(!variant||!product)continue;
+    const rows=comboComponentsById.get(item.combo_product_id)??[];
+    rows.push({productName:product.name,variantName:variant.name,quantity:item.quantity});
+    comboComponentsById.set(item.combo_product_id,rows);
+  }
   const selectableCombos = new Set(
-    (comboItemResult.data ?? [])
-      .filter((item) => item.is_selectable)
-      .map((item) => item.combo_product_id),
+    (comboItemResult.data ?? []).filter(item=>item.is_selectable).map(item=>item.combo_product_id),
   );
-
   return {
     storeName: (storeResult.data as StoreRow | null)?.store_name?.trim() || "NHÀ HẠT DẺ",
+    storeAddress:(storeResult.data as StoreRow|null)?.address?.trim()||null,
     categories: (categoryResult.data ?? []).map((category) => ({
       id: category.id,
       name: category.name,
@@ -263,9 +273,10 @@ export async function loadPublicCatalog(): Promise<PublicCatalog> {
       imagePath: product.image_path,
       isCombo: product.is_combo,
       comboPriceVnd: combosById.get(product.id) ?? null,
-      comboHasSelectableItems: selectableCombos.has(product.id),
+      comboHasSelectableItems: selectableCombos.has(product.id)||(comboComponentsById.get(product.id)?.length??0)===0,
       variants: variantsByProduct.get(product.id) ?? [],
       optionGroups: groupsByProduct.get(product.id) ?? [],
+      comboComponents:comboComponentsById.get(product.id)??[],
     })),
   };
 }

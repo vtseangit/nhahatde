@@ -1,18 +1,25 @@
 import { getStoreOwnerClient } from "@nha-hat-de/shared/supabase/auth";
-import { addProductOption,createCategory,createOptionGroup,createProduct,saveOptionGroup,saveProductOption,saveVariant,setProductActive } from "../actions";
+import { addProductOption,createCategory,createOptionGroup,createComboDraft,createProduct,saveOptionGroup,saveProductOption,saveVariant,setProductActive } from "../actions";
+import ComboEditor from "./combo-editor";
 import { EmptyState,ErrorNotice,PageHeading,Panel } from "../components";
 
 export default async function CatalogPage({searchParams}:{searchParams:Promise<{error?:string}>}) {
   const {error}=await searchParams;
   const db=await getStoreOwnerClient();
-  const [{data:cats,error:ce},{data:products,error:pe},{data:links},{data:optionGroups},{data:options}]=await Promise.all([
+  const [{data:cats,error:ce},{data:products,error:pe},{data:links},{data:optionGroups},{data:options},{data:comboRows},{data:comboItems}]=await Promise.all([
     db.from("categories").select("id,name,slug,is_active,sort_order").order("sort_order"),
     db.from("products").select("id,name,slug,is_active,category_id,is_combo,product_variants(id,name,price_vnd,is_active)").order("name"),
     db.from("product_option_groups").select("product_id,option_group_id").order("sort_order"),
     db.from("option_groups").select("id,name,min_selections,max_selections,is_active,is_required").order("name"),
     db.from("options").select("id,option_group_id,name,price_delta_vnd,is_active,sort_order").order("sort_order"),
+    db.from("combos").select("product_id,price_vnd,is_active"),
+    db.from("combo_items").select("combo_product_id,component_variant_id,quantity,is_selectable").order("sort_order"),
   ]);
   const groupsById=new Map((optionGroups??[]).map(group=>[group.id,group]));
+  const comboById=new Map((comboRows??[]).map(combo=>[combo.product_id,combo]));
+  const comboItemsById=new Map<string,NonNullable<typeof comboItems>>();
+  for(const item of comboItems??[]){const rows=comboItemsById.get(item.combo_product_id)??[];rows.push(item);comboItemsById.set(item.combo_product_id,rows);}
+  const allVariants=(products??[]).filter(product=>!product.is_combo).flatMap(product=>(product.product_variants??[]).filter(variant=>variant.is_active).map(variant=>({id:variant.id,name:variant.name,price_vnd:variant.price_vnd,product_name:product.name})));
   const optionsByGroup=new Map<string,NonNullable<typeof options>>();
   for(const option of options??[]){const groupOptions=optionsByGroup.get(option.option_group_id)??[];groupOptions.push(option);optionsByGroup.set(option.option_group_id,groupOptions);}
   const groupsByProduct=new Map<string,{group:NonNullable<typeof optionGroups>[number];options:NonNullable<typeof options>}[]>();
@@ -30,6 +37,9 @@ export default async function CatalogPage({searchParams}:{searchParams:Promise<{
         <form action={createProduct} className="stack-form"><label>Tên<input name="name" required/></label><label>Slug<input name="slug" pattern="[a-z0-9-]+" required/></label><label>Danh mục<select name="category"><option value="">Chưa phân loại</option>{cats?.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><div className="form-row"><label>Tên phiên bản<input name="variant" placeholder="Ví dụ: size do cửa hàng đặt tên"/></label><label>Giá bán (VNĐ)<input name="price" type="number" min="0" step="1" required/></label></div><button className="button primary">Lưu sản phẩm nháp</button></form>
       </Panel>
     </div>
+    <Panel title="Tạo combo nháp" detail="Giá có thể để trống đến khi được Owner xác nhận; combo luôn bắt đầu ở trạng thái ẩn">
+      <form action={createComboDraft} className="stack-form"><label>Tên combo<input name="name" maxLength={120} required/></label><label>Slug<input name="slug" pattern="[a-z0-9]+(-[a-z0-9]+)*" required/></label><label>Danh mục<select name="category"><option value="">Chưa phân loại</option>{cats?.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><label>Giá combo VND (để trống nếu chưa xác nhận)<input name="price" type="number" min="0" step="1"/></label><button className="button primary">Tạo combo nháp</button></form>
+    </Panel>
     <Panel title="Sản phẩm, giá và tùy chọn" detail="Chỉ bật nhóm sau khi đã thêm đủ lựa chọn; sản phẩm mới luôn ẩn">
       {pe?<p className="notice error">Không đọc được catalog. Kiểm tra schema Supabase.</p>:!products?.length?<EmptyState title="Catalog trống" detail="Nhập sản phẩm và giá do Owner xác nhận."/>:<div className="product-grid">{products.map(product=>{
         const productGroups=groupsByProduct.get(product.id)??[];
@@ -45,10 +55,11 @@ export default async function CatalogPage({searchParams}:{searchParams:Promise<{
             </section>)}
             <form action={createOptionGroup} className="stack-form"><input type="hidden" name="product" value={product.id}/><label>Tên nhóm mới<input name="name" placeholder="Ví dụ: Độ cay" required/></label><div className="form-row"><label>Chọn tối thiểu<input name="min" type="number" min="0" max="20" defaultValue="0" required/></label><label>Tối đa<input name="max" type="number" min="1" max="20" defaultValue="1" required/></label></div><button className="button secondary tiny">Thêm nhóm tùy chọn</button></form>
           </details>}
-          <form action={setProductActive}><input type="hidden" name="id" value={product.id}/><input type="hidden" name="active" value={String(!product.is_active)}/><button className="button secondary tiny">{product.is_active?"Tạm ẩn sản phẩm":"Bật bán"}</button></form>
+          {product.is_combo&&(()=>{const combo=comboById.get(product.id);return combo?<><p className="muted">{combo.is_active?"Đang bán":"Đang ẩn"} · {combo.price_vnd==null?"Chưa có giá":String(Number(combo.price_vnd).toLocaleString("vi-VN")+" ₫")}</p><ComboEditor productId={product.id} price={combo.price_vnd} active={combo.is_active} variants={allVariants} components={(comboItemsById.get(product.id)??[]).map(item=>({variant_id:item.component_variant_id,quantity:item.quantity}))}/></>:<p className="notice error">Thiếu cấu hình combo trong database.</p>})()}
+          {!product.is_combo&&<form action={setProductActive}><input type="hidden" name="id" value={product.id}/><input type="hidden" name="active" value={String(!product.is_active)}/><button className="button secondary tiny">{product.is_active?"Tạm ẩn sản phẩm":"Bật bán"}</button></form>}
         </article>;
       })}</div>}
     </Panel>
-    <div className="notice warning">Combo chưa có giao diện cấu hình thành phần; sản phẩm combo được giữ ẩn.</div>
+
   </>;
 }

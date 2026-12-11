@@ -1,5 +1,5 @@
 import { getStoreOwnerClient } from "@nha-hat-de/shared/supabase/auth";
-import { postInventoryMovement,createIngredient,saveUnitConversion } from "../actions";
+import { postInventoryMovement,createIngredient,saveLowStockThreshold,saveUnitConversion } from "../actions";
 import { EmptyState,ErrorNotice,PageHeading,Panel,formatVnd,dateTime,movementLabel } from "../components";
 import RecipeForm from "./recipe-form";
 
@@ -7,7 +7,7 @@ export default async function InventoryPage({searchParams}:{searchParams:Promise
   const {error}=await searchParams;
   const db=await getStoreOwnerClient();
   const [{data:ings,error:ie},{data:rows,error:le},{data:variants,error:ve},{data:recipes,error:re}]=await Promise.all([
-    db.from("ingredients").select("id,name,base_unit,is_active").order("name"),
+    db.from("ingredients").select("id,name,base_unit,is_active,low_stock_threshold_base").order("name"),
     db.from("inventory_ledger").select("id,ingredient_id,movement_type,quantity,unit,unit_cost_vnd,occurred_at,source_type,ingredients(name)").order("occurred_at",{ascending:false}).limit(100),
     db.from("product_variants").select("id,name,is_active,products(name,is_active)").order("name"),
     db.from("recipes").select("id,product_variant_id,version,recipe_items(ingredient_id,quantity,unit)").eq("is_active",true).not("product_variant_id","is",null).order("version",{ascending:false}),
@@ -17,12 +17,20 @@ export default async function InventoryPage({searchParams}:{searchParams:Promise
 
   // Supabase caps each response; page through the full immutable ledger for balances.
   const balances=new Map<string,number>();
+  const reserved=new Map<string,number>();
   let balanceError: string | null=null;
+  let reservationError: string | null=null;
   const pageSize=1000;
   for(let from=0;;from+=pageSize) {
     const {data,error}=await db.from("inventory_ledger").select("ingredient_id,quantity_base").order("id").range(from,from+pageSize-1);
     if(error) { balanceError="Không tính được tồn kho từ toàn bộ sổ giao dịch."; break; }
     for(const row of data??[]) balances.set(row.ingredient_id,(balances.get(row.ingredient_id)??0)+Number(row.quantity_base??0));
+    if(!data||data.length<pageSize) break;
+  }
+  for(let from=0;;from+=pageSize) {
+    const {data,error}=await db.from("order_stock_reservations").select("ingredient_id,quantity_base").is("released_at",null).order("id").range(from,from+pageSize-1);
+    if(error) { reservationError="Không tính được toàn bộ lượng tồn đang giữ."; break; }
+    for(const row of data??[]) reserved.set(row.ingredient_id,(reserved.get(row.ingredient_id)??0)+Number(row.quantity_base??0));
     if(!data||data.length<pageSize) break;
   }
 
@@ -43,8 +51,8 @@ export default async function InventoryPage({searchParams}:{searchParams:Promise
         </form>
         {!ings?.length&&<p className="fine-print">Chưa có nguyên liệu; module chưa tạo nguyên liệu.</p>}
       </Panel>
-      <Panel title="Tồn hiện tại" detail="Số dư tổng hợp từ toàn bộ giao dịch kho">
-        {balanceError?<p className="notice error">{balanceError}</p>:ie?<p className="notice error">Không đọc được nguyên liệu.</p>:!ings?.length?<EmptyState title="Chưa có nguyên liệu" detail="Schema chưa có ngưỡng cảnh báo tồn."/>:<div className="simple-list">{ings.map(i=><div key={i.id}><b>{i.name}</b><span>{(balances.get(i.id)??0).toLocaleString("vi-VN")} {i.base_unit}</span></div>)}</div>}
+      <Panel title="Tồn hiện tại" detail="Tồn khả dụng trừ đơn đang được giữ; ngưỡng do Owner cấu hình">
+        {balanceError?<p className="notice error">{balanceError}</p>:reservationError?<p className="notice error">Không thể xác định tồn đã giữ cho đơn hàng.</p>:ie?<p className="notice error">Không đọc được nguyên liệu.</p>:!ings?.length?<EmptyState title="Chưa có nguyên liệu" detail="Schema chưa có ngưỡng cảnh báo tồn."/>:<div className="simple-list">{ings.map(i=>{const available=(balances.get(i.id)??0)-(reserved.get(i.id)??0),threshold=i.low_stock_threshold_base;return <div key={i.id}><div><b>{i.name}</b><small>{available.toLocaleString("vi-VN")} {i.base_unit} khả dụng{threshold==null?" · chưa đặt ngưỡng":available<=Number(threshold)?" · sắp hết":""}</small></div><form action={saveLowStockThreshold} className="inline-form"><input type="hidden" name="ingredient" value={i.id}/><label>Ngưỡng ({i.base_unit})<input name="threshold" type="number" min="0.000001" step="any" defaultValue={threshold??""} aria-label={"Ngưỡng tồn "+i.name}/></label><button className="button tiny">Lưu ngưỡng</button></form></div>})}</div>}
       </Panel>
     </div>
     <Panel title="Công thức và định mức" detail="Lưu phiên bản mới theo từng size; đơn hàng chỉ nhận món có công thức và đơn vị quy đổi hợp lệ">

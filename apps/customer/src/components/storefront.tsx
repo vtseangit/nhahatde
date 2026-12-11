@@ -201,6 +201,7 @@ function ProductDialog({
           <p className="eyebrow">{categoryName || "Thực đơn"}</p>
           <h2 id="product-dialog-title">{product.name}</h2>
           <p className="muted">{product.description || "Thông tin món ăn do cửa hàng cung cấp."}</p>
+          {product.isCombo&&product.comboComponents.length>0&&<p className="muted">Thành phần: {product.comboComponents.map(item=>item.productName+" · "+item.variantName+" × "+item.quantity).join(", ")}</p>}
 
           {!product.isCombo && product.variants.length > 1 && (
             <fieldset className="choice-group">
@@ -262,6 +263,7 @@ function ProductDialog({
 }
 
 export type BankTransferDetails={bankName:string;bankBin:string;accountNumber:string;accountHolder:string;qrUrl:string;configVersion:string};
+type StoreTable={id:string;name:string};
 
 function CartDrawer({
   lines,
@@ -272,6 +274,7 @@ function CartDrawer({
   receipt,
   onOrderCreated,
   bankTransfer,
+  tables,
 }: {
   lines: CartLine[];
   catalog: PublicCatalog | null;
@@ -281,6 +284,7 @@ function CartDrawer({
   receipt: OnlineOrderReceipt | null;
   onOrderCreated: (receipt: OnlineOrderReceipt) => void;
   bankTransfer:BankTransferDetails|null;
+  tables:StoreTable[];
 }) {
   const products = catalog?.products ?? [];
   const details = lines.map((line) => {
@@ -329,13 +333,13 @@ function CartDrawer({
             </div>
           </>
         )}
-        <OnlineCheckout lines={lines} catalog={catalog} unavailable={unavailable} receipt={receipt} onOrderCreated={onOrderCreated} bankTransfer={bankTransfer}/>
+        <OnlineCheckout lines={lines} catalog={catalog} unavailable={unavailable} receipt={receipt} onOrderCreated={onOrderCreated} bankTransfer={bankTransfer} tables={tables}/>
       </aside>
     </div>
   );
 }
 
-export default function Storefront({bankTransfer}:{bankTransfer:BankTransferDetails|null}) {
+export default function Storefront({bankTransfer,tables}:{bankTransfer:BankTransferDetails|null;tables:StoreTable[]}) {
   const catalogState = useSyncExternalStore(subscribeCatalog, getCatalogSnapshot, getServerCatalogSnapshot);
   const catalog = catalogState.status === "ready" ? catalogState.data : null;
   const loading = catalogState.status === "idle" || catalogState.status === "loading";
@@ -467,14 +471,14 @@ export default function Storefront({bankTransfer}:{bankTransfer:BankTransferDeta
 
       <footer className="site-footer" id="about">
         <div className="footer-brand"><span aria-hidden="true">🌰</span><div><strong>{storeName}</strong><p>Món ăn và thức uống cho những khoảnh khắc vui.</p></div></div>
-        <div className="footer-detail"><strong>Thông tin cửa hàng</strong><p>Địa chỉ và giờ hoạt động chưa được cấu hình công khai.</p></div>
+        <div className="footer-detail"><strong>Thông tin cửa hàng</strong><p>{catalog?.storeAddress??"Địa chỉ chưa được cấu hình công khai."}</p></div>
         <div className="footer-detail"><strong>Đặt món & tra cứu</strong><p>Đặt món online và tra cứu đơn sẽ mở khi backend có API/RPC an toàn.</p></div>
         <small className="footer-copy">© {storeName}</small>
       </footer>
 
       {notice && <div className="toast" role="status">✓ {notice}</div>}
       {selectedProduct && <ProductDialog product={selectedProduct} categoryName={catalog?.categories.find((category) => category.id === selectedProduct.categoryId)?.name ?? ""} onClose={() => setSelectedProduct(null)} onAdd={addLine} />}
-      {cartOpen && <CartDrawer lines={cart} catalog={catalog} bankTransfer={bankTransfer} onClose={() => setCartOpen(false)} onChangeQuantity={changeQuantity} onRemove={(key) => updateCart((current) => current.filter((line) => line.key !== key))} receipt={orderReceipt} onOrderCreated={(receipt) => { setOrderReceipt(receipt); updateCart(() => []); }} />}
+      {cartOpen && <CartDrawer lines={cart} catalog={catalog} bankTransfer={bankTransfer} tables={tables} onClose={() => setCartOpen(false)} onChangeQuantity={changeQuantity} onRemove={(key) => updateCart((current) => current.filter((line) => line.key !== key))} receipt={orderReceipt} onOrderCreated={(receipt) => { setOrderReceipt(receipt); updateCart(() => []); }} />}
     </main>
   );
 }

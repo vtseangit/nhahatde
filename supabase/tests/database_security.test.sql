@@ -1,5 +1,5 @@
 begin;
-select plan(46);
+select plan(47);
 
 select has_table('public','orders','orders table exists');
 select has_table('public','inventory_ledger','inventory ledger exists');
@@ -84,6 +84,7 @@ set local role authenticated;
 select is((select count(*)::integer from public.orders),0,'non-owner cannot read orders');
 select is((select count(*)::integer from public.bank_transfer_settings),0,'non-owner cannot read private bank settings');
 select throws_ok($$select public.transition_order('00000000-0000-0000-0000-000000000301','accepted')$$,'42501',null,'non-owner cannot call transition RPC');
+select throws_ok($$select public.set_bank_transfer_enabled(true)$$,'42501',null,'non-owner cannot enable bank transfers');
 select throws_ok($$update public.orders set status='completed' where id='00000000-0000-0000-0000-000000000301'$$,'42501',null,'customer cannot update orders directly');
 reset role;
 
@@ -111,15 +112,15 @@ select ok(
    where p.oid in (
      'public.transition_order(uuid,public.order_status,text)'::regprocedure,
      'public.create_pos_order(jsonb,public.fulfillment_type,public.payment_method,text,uuid,text)'::regprocedure,
-     'public.place_online_order(jsonb,text,text,text,public.payment_method,text,text,uuid)'::regprocedure
+     'public.place_online_order(jsonb,public.fulfillment_type,text,text,text,public.payment_method,text,text,uuid,uuid)'::regprocedure
    )
   ),
   'order-writing RPCs remain SECURITY DEFINER with safe search_path and owner DML access'
 );
 select ok(has_function_privilege('authenticated','public.transition_order(uuid,public.order_status,text)','EXECUTE'),'authenticated can execute transition_order');
 select ok(has_function_privilege('authenticated','public.create_pos_order(jsonb,public.fulfillment_type,public.payment_method,text,uuid,text)','EXECUTE'),'authenticated can execute create_pos_order');
-select ok(has_function_privilege('anon','public.place_online_order(jsonb,text,text,text,public.payment_method,text,text,uuid)','EXECUTE'),'anon can execute place_online_order');
-select ok(has_function_privilege('authenticated','public.place_online_order(jsonb,text,text,text,public.payment_method,text,text,uuid)','EXECUTE'),'authenticated can execute place_online_order');
+select ok(has_function_privilege('anon','public.place_online_order(jsonb,public.fulfillment_type,text,text,text,public.payment_method,text,text,uuid,uuid)','EXECUTE'),'anon can execute place_online_order');
+select ok(has_function_privilege('authenticated','public.place_online_order(jsonb,public.fulfillment_type,text,text,text,public.payment_method,text,text,uuid,uuid)','EXECUTE'),'authenticated can execute place_online_order');
 select ok(
   not exists (
     select 1 from pg_catalog.pg_proc p

@@ -7,7 +7,7 @@ const next:Record<string,string[]>={placed:["accepted","cancelled"],accepted:["p
 export default async function OrdersPage({searchParams}:{searchParams:Promise<{error?:string}>}) {
   const {error}=await searchParams;
   const db=await getStoreOwnerClient();
-  const {data,error:dbError}=await db.from("orders").select("id,order_number,channel,fulfillment,status,total_vnd,created_at,guest_name,guest_phone,note,payments(id,method,status,amount_vnd)").order("created_at",{ascending:false}).limit(100);
+  const {data,error:dbError}=await db.from("orders").select("id,order_number,channel,fulfillment,status,total_vnd,created_at,guest_name,guest_phone,note,payments(id,method,status,amount_vnd,bank_transfer_snapshot)").order("created_at",{ascending:false}).limit(100);
 
   return <>
     <PageHeading eyebrow="VẬN HÀNH" title="Đơn hàng" description="Cập nhật trạng thái đơn qua state machine; Owner tự đối soát chuyển khoản."/>
@@ -20,7 +20,7 @@ export default async function OrdersPage({searchParams}:{searchParams:Promise<{e
           <td>{o.guest_name??"Khách tại quầy"}<small>{o.guest_phone??"—"}</small></td>
           <td>{o.channel==="pos"?"Tại quán":"Online"}</td>
           <td><span className="status-pill">{statusLabel(o.status)}</span></td>
-          <td>{payment?<><span className="status-pill">{statusLabel(payment.status)}</span><small>{payment.method==="bank_transfer"?"Chuyển khoản":"Tiền mặt"} · {formatVnd(payment.amount_vnd)}</small></>:"—"}</td>
+          <td>{payment?<><span className="status-pill">{statusLabel(payment.status)}</span><small>{payment.method==="bank_transfer"?"Chuyển khoản":"Tiền mặt"} · {formatVnd(payment.amount_vnd)}</small>{payment.method==="bank_transfer"&&(payment.bank_transfer_snapshot?<small>Người nhận lúc đặt: {payment.bank_transfer_snapshot.bank_name} · {payment.bank_transfer_snapshot.account_number} · {payment.bank_transfer_snapshot.account_holder} · <a href={db.storage.from("payment-qr").getPublicUrl(payment.bank_transfer_snapshot.qr_path).data.publicUrl} target="_blank" rel="noreferrer">QR đã lưu</a></small>:<small>Đơn cũ chưa có snapshot người nhận trong hệ thống.</small>)}</>:"—"}</td>
           <td>{dateTime(o.created_at)}</td>
           <td>{formatVnd(o.total_vnd)}</td>
           <td><div className="stack-form">
