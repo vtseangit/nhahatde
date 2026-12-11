@@ -1,33 +1,30 @@
 "use client";
 
-import { useMemo, useState, useSyncExternalStore } from "react";
+import Image from "next/image";
+import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { type CatalogProduct, type PublicCatalog } from "@/lib/catalog";
-import OnlineCheckout, { type OnlineOrderReceipt } from "@/components/online-checkout";
+import { getPublicProductImageUrl, parseProductImageReference, isSupabaseStorageUrl } from "@/lib/product-image";
+import { useModalAccessibility } from "@/lib/use-modal-accessibility";
+import { createSupabaseBrowserClient } from "@nha-hat-de/shared/supabase/client";
+import OnlineCheckout, { OrderTracker, type OnlineOrderReceipt } from "@/components/online-checkout";
 import { getCatalogSnapshot, getServerCatalogSnapshot, retryCatalog, subscribeCatalog } from "@/lib/catalog-store";
 import {
   currentUnitPrice,
+  canConfigureProduct,
   formatVnd,
   makeCartKey,
+  MAX_CART_QUANTITY,
+  reconcileCartLine,
   getCartSnapshot,
   getServerCartSnapshot,
   subscribeCart,
   updateCart,
+  validateOptionSelection,
   type CartLine,
   type CartOption,
 } from "@/lib/cart";
 
 type SelectedOptions = Record<string, string[]>;
-
-function imageUrl(path: string | null): string | null {
-  if (!path) return null;
-  if (path.startsWith("/")) return path;
-  try {
-    const parsed = new URL(path);
-    return parsed.protocol === "https:" ? parsed.href : null;
-  } catch {
-    return null;
-  }
-}
 
 function productSymbol(product: CatalogProduct, categoryName: string): string {
   if (product.isCombo) return "🎁";
@@ -39,16 +36,58 @@ function productSymbol(product: CatalogProduct, categoryName: string): string {
 }
 
 function ProductArtwork({ product, categoryName }: { product: CatalogProduct; categoryName: string }) {
-  const source = imageUrl(product.imagePath);
+  const reference = useMemo(() => parseProductImageReference(product.imagePath), [product.imagePath]);
+  return <ProductArtworkContent key={`${product.id}:${product.imagePath ?? ""}`} product={product} categoryName={categoryName} reference={reference}/>;
+}
+
+function ProductArtworkContent({product,categoryName,reference}:{product:CatalogProduct;categoryName:string;reference:ReturnType<typeof parseProductImageReference>}) {
+  const [signedSource, setSignedSource] = useState<string | null>(null);
+  const [imageFailed, setImageFailed] = useState(false);
+  const signingAttempted = useRef(false);
+  const publicStorageUrl = reference?.kind === "storage"
+    ? getPublicProductImageUrl(reference, process.env.NEXT_PUBLIC_SUPABASE_URL)
+    : null;
+  const source = signedSource ?? (reference?.kind === "url" ? reference.src : publicStorageUrl);
+
+  async function handleImageError() {
+    if (reference?.kind === "storage" && !signingAttempted.current) {
+      signingAttempted.current = true;
+      try {
+        const { data, error } = await createSupabaseBrowserClient()
+          .storage.from(reference.bucket)
+          .createSignedUrl(reference.objectPath, 60 * 60);
+        if (!error && data?.signedUrl) {
+          setSignedSource(data.signedUrl);
+          return;
+        }
+      } catch {
+        // Fall back to the illustrated placeholder when private media is not readable.
+      }
+    }
+    setImageFailed(true);
+  }
+
+  const showImage = Boolean(source && !imageFailed);
   return (
     <div
-      className={`product-art${source ? " product-art--photo" : ""}`}
-      style={source ? { backgroundImage: `url("${source}")` } : undefined}
-      role={source ? "img" : "presentation"}
-      aria-label={source ? product.name : undefined}
+      className={`product-art${showImage ? " product-art--photo" : ""}`}
+      role={showImage ? "img" : "presentation"}
+      aria-label={showImage ? product.name : undefined}
     >
-      {!source && <span aria-hidden="true">{productSymbol(product, categoryName)}</span>}
-      {!source && <small>{categoryName || "NHÀ HẠT DẺ"}</small>}
+      {showImage && source && (
+        <Image
+          className="product-art__image"
+          src={source}
+          alt={product.name}
+          fill
+          sizes="(max-width: 640px) 50vw, (max-width: 900px) 50vw, 33vw"
+          loading="lazy"
+          unoptimized={!isSupabaseStorageUrl(source, process.env.NEXT_PUBLIC_SUPABASE_URL)}
+          onError={() => void handleImageError()}
+        />
+      )}
+      {!showImage && <span aria-hidden="true">{productSymbol(product, categoryName)}</span>}
+      {!showImage && <small>{categoryName || "NHÀ HẠT DẺ"}</small>}
     </div>
   );
 }
@@ -67,9 +106,7 @@ function ProductCard({
       ? []
       : [product.comboPriceVnd]
     : product.variants.map((variant) => variant.priceVnd);
-  const canConfigure = product.isCombo
-    ? product.comboPriceVnd !== null && !product.comboHasSelectableItems
-    : product.variants.length > 0;
+  const canConfigure = canConfigureProduct(product);
   const priceLabel = prices.length
     ? prices.length > 1
       ? `Từ ${formatVnd(Math.min(...prices))}`
@@ -83,7 +120,7 @@ function ProductCard({
         <div className="product-card__eyebrow">{categoryName || "Thực đơn"}</div>
         <h3>{product.name}</h3>
         <p className="product-card__description">
-          {product.description || "Món ăn trong thực đơn NHÀ HẠT DẺ."}
+          {product.description || "Chưa có mô tả được cửa hàng cung cấp."}
         </p>
         <div className="product-card__bottom">
           <strong>{priceLabel}</strong>
@@ -129,8 +166,9 @@ function ProductDialog({
   );
   const selectedOptionIds = chosenOptions.map((option) => option.id);
   const unitPrice = currentUnitPrice(product, variantId, selectedOptionIds);
+  const optionSelection = validateOptionSelection(product, selectedOptionIds);
   const hasUnconfiguredComboChoices = product.isCombo && product.comboHasSelectableItems;
-  const selectable = product.isCombo ? product.comboPriceVnd !== null : Boolean(variantId);
+  const selectable = canConfigureProduct(product);
 
   function toggleOption(groupId: string, optionId: string, maxSelections: number) {
     setSelections((current) => {
@@ -146,11 +184,15 @@ function ProductDialog({
   }
 
   function addToCart() {
-    const missingGroup = product.optionGroups.find(
-      (group) => (selections[group.id] ?? []).length < group.minSelections,
-    );
-    if (missingGroup) {
-      setValidationMessage(`Vui lòng chọn đủ mục “${missingGroup.name}”.`);
+    if (!optionSelection.valid) {
+      const missingGroup = product.optionGroups.find(
+        (group) => (selections[group.id] ?? []).length < group.minSelections,
+      );
+      setValidationMessage(
+        missingGroup
+          ? `Vui lòng chọn đủ mục “${missingGroup.name}”.`
+          : "Lựa chọn món không còn hợp lệ. Vui lòng kiểm tra lại.",
+      );
       return;
     }
     if (hasUnconfiguredComboChoices) {
@@ -184,6 +226,8 @@ function ProductDialog({
     onClose();
   }
 
+  const dialogRef = useModalAccessibility<HTMLElement>(onClose);
+
   return (
     <div className="dialog-backdrop" role="presentation" onMouseDown={onClose}>
       <section
@@ -191,6 +235,8 @@ function ProductDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="product-dialog-title"
+        ref={dialogRef}
+        tabIndex={-1}
         onMouseDown={(event) => event.stopPropagation()}
       >
         <button className="icon-button dialog-close" type="button" aria-label="Đóng chi tiết món" onClick={onClose}>
@@ -200,7 +246,7 @@ function ProductDialog({
         <div className="product-dialog__content">
           <p className="eyebrow">{categoryName || "Thực đơn"}</p>
           <h2 id="product-dialog-title">{product.name}</h2>
-          <p className="muted">{product.description || "Thông tin món ăn do cửa hàng cung cấp."}</p>
+          <p className="muted">{product.description || "Chưa có mô tả được cửa hàng cung cấp."}</p>
           {product.isCombo&&product.comboComponents.length>0&&<p className="muted">Thành phần: {product.comboComponents.map(item=>item.productName+" · "+item.variantName+" × "+item.quantity).join(", ")}</p>}
 
           {!product.isCombo && product.variants.length > 1 && (
@@ -248,7 +294,7 @@ function ProductDialog({
             <div className="quantity-control" aria-label="Số lượng">
               <button type="button" aria-label="Giảm số lượng" onClick={() => setQuantity((value) => Math.max(1, value - 1))}>−</button>
               <span>{quantity}</span>
-              <button type="button" aria-label="Tăng số lượng" onClick={() => setQuantity((value) => Math.min(20, value + 1))}>+</button>
+              <button type="button" aria-label="Tăng số lượng" disabled={quantity >= MAX_CART_QUANTITY} onClick={() => setQuantity((value) => Math.min(MAX_CART_QUANTITY, value + 1))}>+</button>
             </div>
             <button className="button button--primary" type="button" disabled={!selectable || hasUnconfiguredComboChoices} onClick={addToCart}>
               Thêm · {unitPrice === null ? "Chưa có giá" : formatVnd(unitPrice * quantity)}
@@ -286,18 +332,36 @@ function CartDrawer({
   bankTransfer:BankTransferDetails|null;
   tables:StoreTable[];
 }) {
-  const products = catalog?.products ?? [];
   const details = lines.map((line) => {
-    const product = products.find((item) => item.id === line.productId);
-    const livePrice = product ? currentUnitPrice(product, line.variantId, line.options.map((option) => option.id)) : null;
-    return { line, livePrice, unavailable: livePrice === null };
+    const product = catalog?.products.find((item) => item.id === line.productId);
+    return { line, reconciliation: reconcileCartLine(line, product) };
   });
-  const total = details.reduce((sum, item) => sum + (item.livePrice ?? item.line.unitPriceVnd) * item.line.quantity, 0);
-  const unavailable = details.some((item) => item.unavailable);
+  const unavailable = details.some((item) => item.reconciliation.status === "unavailable");
+  const needsConfirmation = details.some((item) => item.reconciliation.status === "changed");
+  const total = unavailable
+    ? null
+    : details.reduce(
+        (sum, item) =>
+          sum +
+          (item.reconciliation.status === "unavailable" ? 0 : item.reconciliation.currentPriceVnd) *
+            item.line.quantity,
+        0,
+      );
+
+  function acceptCurrentDetails(key: string) {
+    const detail = details.find((item) => item.line.key === key);
+    if (!detail || detail.reconciliation.status !== "changed") return;
+    const currentLine = detail.reconciliation.line;
+    updateCart((current) =>
+      current.map((item) => (item.key === key ? currentLine : item)),
+    );
+  }
+
+  const dialogRef = useModalAccessibility<HTMLElement>(onClose);
 
   return (
     <div className="drawer-backdrop" role="presentation" onMouseDown={onClose}>
-      <aside className="cart-drawer" role="dialog" aria-modal="true" aria-labelledby="cart-title" onMouseDown={(event) => event.stopPropagation()}>
+      <aside ref={dialogRef} tabIndex={-1} className="cart-drawer" role="dialog" aria-modal="true" aria-labelledby="cart-title" onMouseDown={(event) => event.stopPropagation()}>
         <div className="cart-drawer__header">
           <div><p className="eyebrow">Giỏ món của bạn</p><h2 id="cart-title">Giỏ hàng <span>({lines.reduce((sum, line) => sum + line.quantity, 0)})</span></h2></div>
           <button className="icon-button" type="button" aria-label="Đóng giỏ hàng" onClick={onClose}>×</button>
@@ -307,7 +371,7 @@ function CartDrawer({
         ) : (
           <>
             <div className="cart-lines">
-              {details.map(({ line, livePrice, unavailable: lineUnavailable }) => (
+              {details.map(({ line, reconciliation }) => (
                 <article className="cart-line" key={line.key}>
                   <div className="cart-line__main">
                     <div><h3>{line.productName}</h3><p>{line.variantName}</p>
@@ -319,21 +383,40 @@ function CartDrawer({
                     <div className="quantity-control quantity-control--compact">
                       <button type="button" aria-label={`Giảm ${line.productName}`} onClick={() => onChangeQuantity(line.key, line.quantity - 1)}>−</button>
                       <span>{line.quantity}</span>
-                      <button type="button" aria-label={`Tăng ${line.productName}`} onClick={() => onChangeQuantity(line.key, line.quantity + 1)}>+</button>
+                      <button type="button" aria-label={`Tăng ${line.productName}`} disabled={line.quantity >= MAX_CART_QUANTITY} onClick={() => onChangeQuantity(line.key, line.quantity + 1)}>+</button>
                     </div>
-                    <strong>{lineUnavailable ? "Cần kiểm tra giá" : formatVnd((livePrice ?? 0) * line.quantity)}</strong>
+                    <strong>
+                      {reconciliation.status === "unavailable"
+                        ? "Món không còn bán"
+                        : formatVnd(reconciliation.currentPriceVnd * line.quantity)}
+                    </strong>
                   </div>
-                  {lineUnavailable && <p className="inline-warning">Món hoặc lựa chọn này không còn trong menu hiện tại.</p>}
+                  {reconciliation.status === "unavailable" && (
+                    <p className="inline-warning">Món hoặc lựa chọn này không còn trong menu hiện tại. Hãy xóa món trước khi đặt.</p>
+                  )}
+                  {reconciliation.status === "changed" && (
+                    <div className="inline-warning" role="status">
+                      <p>
+                        {reconciliation.line.unitPriceVnd !== line.unitPriceVnd
+                          ? `Giá đã đổi từ ${formatVnd(line.unitPriceVnd)} thành ${formatVnd(reconciliation.currentPriceVnd)}.`
+                          : "Tên món, phiên bản hoặc lựa chọn đã được cửa hàng cập nhật."}
+                        {" "}Kiểm tra rồi xác nhận để tiếp tục.
+                      </p>
+                      <button className="button button--outline button--small" type="button" onClick={() => acceptCurrentDetails(line.key)}>
+                        Xác nhận thông tin mới
+                      </button>
+                    </div>
+                  )}
                 </article>
               ))}
             </div>
             <div className="cart-summary">
-              <div className="cart-total"><span>Tạm tính</span><strong>{formatVnd(total)}</strong></div>
+              <div className="cart-total"><span>Tạm tính</span><strong>{total === null ? "Cần cập nhật món" : formatVnd(total)}</strong></div>
               <p>Phí giao hàng và ưu đãi (nếu có) chưa được tính. Giá cuối cùng phải được backend xác nhận.</p>
             </div>
           </>
         )}
-        <OnlineCheckout lines={lines} catalog={catalog} unavailable={unavailable} receipt={receipt} onOrderCreated={onOrderCreated} bankTransfer={bankTransfer} tables={tables}/>
+        <OnlineCheckout lines={lines} catalog={catalog} unavailable={unavailable || needsConfirmation} receipt={receipt} onOrderCreated={onOrderCreated} bankTransfer={bankTransfer} tables={tables}/>
       </aside>
     </div>
   );
@@ -371,7 +454,7 @@ export default function Storefront({bankTransfer,tables}:{bankTransfer:BankTrans
       const existing = current.find((item) => item.key === line.key);
       if (!existing) return [...current, line];
       return current.map((item) => item.key === line.key
-        ? { ...item, quantity: Math.min(20, item.quantity + line.quantity) }
+        ? { ...item, quantity: Math.min(MAX_CART_QUANTITY, item.quantity + line.quantity) }
         : item);
     });
     setNotice(`${line.productName} đã được thêm vào giỏ.`);
@@ -383,7 +466,7 @@ export default function Storefront({bankTransfer,tables}:{bankTransfer:BankTrans
       updateCart((current) => current.filter((line) => line.key !== key));
       return;
     }
-    updateCart((current) => current.map((line) => line.key === key ? { ...line, quantity: Math.min(20, quantity) } : line));
+    updateCart((current) => current.map((line) => line.key === key ? { ...line, quantity: Math.min(MAX_CART_QUANTITY, quantity) } : line));
   }
 
   const storeName = catalog?.storeName ?? "NHÀ HẠT DẺ";
@@ -409,6 +492,7 @@ export default function Storefront({bankTransfer,tables}:{bankTransfer:BankTrans
           <h1>Món ngon cho<br /><em>ngày thêm vui.</em></h1>
           <p className="hero__description">Khám phá món ăn và thức uống tại NHÀ HẠT DẺ. Giá và lựa chọn được lấy trực tiếp từ menu đang mở bán.</p>
           <a className="button button--primary hero__cta" href="#menu">Khám phá thực đơn <span aria-hidden="true">↓</span></a>
+          <a className="hero__track-link" href="#track-order">Đã đặt món? Tra cứu đơn hàng</a>
           <div className="hero__footnote"><span>✦</span> Menu được cập nhật từ hệ thống cửa hàng</div>
         </div>
         <div className="hero__visual" aria-hidden="true">
@@ -435,7 +519,7 @@ export default function Storefront({bankTransfer,tables}:{bankTransfer:BankTrans
         )}
 
         <div className="menu-tools">
-          <div className="category-list" aria-label="Lọc danh mục">
+          <div className="category-list" role="group" aria-label="Lọc danh mục">
             <button className={categoryId === "all" ? "category-chip is-active" : "category-chip"} type="button" onClick={() => setCategoryId("all")}>Tất cả</button>
             {catalog?.categories.map((category) => (
               <button key={category.id} className={categoryId === category.id ? "category-chip is-active" : "category-chip"} type="button" onClick={() => setCategoryId(category.id)}>{category.name}</button>
@@ -469,10 +553,18 @@ export default function Storefront({bankTransfer,tables}:{bankTransfer:BankTrans
         <div><span className="promise-icon">03</span><p><strong>Đặt món an toàn</strong><small>Chưa tạo đơn khi backend chưa sẵn sàng</small></p></div>
       </section>
 
+      <section className="order-tracker-section" id="track-order" aria-labelledby="track-order-title">
+        <div className="section-heading">
+          <div><p className="eyebrow">Dành cho khách đã đặt món</p><h2 id="track-order-title">Tra cứu <span>đơn hàng</span></h2></div>
+          <p className="section-note">Dùng mã đơn và token bí mật được cấp sau khi gửi đơn. Chỉ người có đủ hai thông tin này mới xem được trạng thái.</p>
+        </div>
+        <OrderTracker receipt={orderReceipt}/>
+      </section>
+
       <footer className="site-footer" id="about">
         <div className="footer-brand"><span aria-hidden="true">🌰</span><div><strong>{storeName}</strong><p>Món ăn và thức uống cho những khoảnh khắc vui.</p></div></div>
         <div className="footer-detail"><strong>Thông tin cửa hàng</strong><p>{catalog?.storeAddress??"Địa chỉ chưa được cấu hình công khai."}</p></div>
-        <div className="footer-detail"><strong>Đặt món & tra cứu</strong><p>Đặt món online và tra cứu đơn sẽ mở khi backend có API/RPC an toàn.</p></div>
+        <div className="footer-detail"><strong>Đặt món & tra cứu</strong><p><a href="#menu">Xem thực đơn</a> · <a href="#track-order">Tra cứu đơn hàng</a></p></div>
         <small className="footer-copy">© {storeName}</small>
       </footer>
 

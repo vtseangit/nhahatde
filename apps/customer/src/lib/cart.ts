@@ -1,6 +1,7 @@
 import type { CatalogOption, CatalogProduct } from "./catalog";
 
 export const CART_STORAGE_KEY = "nha-hat-de-cart-v1";
+export const MAX_CART_QUANTITY = 20;
 
 export type CartOption = Pick<CatalogOption, "id" | "name" | "priceDeltaVnd">;
 
@@ -45,6 +46,7 @@ function isCartLine(value: unknown): value is CartLine {
     typeof line.variantName === "string" &&
     Number.isSafeInteger(line.quantity) &&
     (line.quantity ?? 0) > 0 &&
+    (line.quantity ?? MAX_CART_QUANTITY + 1) <= MAX_CART_QUANTITY &&
     Number.isSafeInteger(line.unitPriceVnd) &&
     (line.unitPriceVnd ?? -1) >= 0 &&
     Array.isArray(line.options) &&
@@ -55,7 +57,9 @@ function isCartLine(value: unknown): value is CartLine {
         typeof option.name === "string" &&
         Number.isSafeInteger(option.priceDeltaVnd) &&
         option.priceDeltaVnd >= 0,
-    )
+    ) &&
+    new Set(line.options.map((option) => option.id)).size === line.options.length &&
+    line.key === makeCartKey(line.variantId, line.options)
   );
 }
 
@@ -65,6 +69,7 @@ export function currentUnitPrice(
   optionIds: string[],
 ): number | null {
   if (product.isCombo) return product.comboPriceVnd;
+  if (!validateOptionSelection(product, optionIds).valid) return null;
   const variant = product.variants.find((item) => item.id === variantId);
   if (!variant) return null;
   const allowedOptions = product.optionGroups.flatMap((group) => group.options);
@@ -75,6 +80,89 @@ export function currentUnitPrice(
     total += option.priceDeltaVnd;
   }
   return total;
+}
+
+export function validateOptionSelection(
+  product: CatalogProduct,
+  optionIds: string[],
+): { valid: true } | { valid: false; reason: "duplicate" | "unknown" | "selection-count" } {
+  if (new Set(optionIds).size !== optionIds.length) {
+    return { valid: false, reason: "duplicate" };
+  }
+
+  const groups = product.optionGroups;
+  const groupByOptionId = new Map(
+    groups.flatMap((group) => group.options.map((option) => [option.id, group] as const)),
+  );
+
+  if (optionIds.some((id) => !groupByOptionId.has(id))) {
+    return { valid: false, reason: "unknown" };
+  }
+
+  for (const group of groups) {
+    const count = optionIds.filter((id) => groupByOptionId.get(id)?.id === group.id).length;
+    if (count < group.minSelections || count > group.maxSelections) {
+      return { valid: false, reason: "selection-count" };
+    }
+  }
+
+  return { valid: true };
+}
+
+export function canConfigureProduct(product: CatalogProduct): boolean {
+  return product.isCombo
+    ? product.comboPriceVnd !== null && !product.comboHasSelectableItems
+    : product.variants.length > 0;
+}
+
+export type CartLineReconciliation =
+  | { status: "unavailable" }
+  | { status: "current" | "changed"; line: CartLine; currentPriceVnd: number };
+
+export function reconcileCartLine(
+  line: CartLine,
+  product: CatalogProduct | undefined,
+): CartLineReconciliation {
+  if (!product || (product.isCombo && line.options.length > 0)) return { status: "unavailable" };
+
+  const currentPriceVnd = currentUnitPrice(
+    product,
+    line.variantId,
+    line.options.map((option) => option.id),
+  );
+  if (currentPriceVnd === null) return { status: "unavailable" };
+
+  const currentVariantName = product.isCombo
+    ? "Combo"
+    : product.variants.find((variant) => variant.id === line.variantId)?.name;
+  const currentOptions = line.options.map((option) =>
+    product.optionGroups.flatMap((group) => group.options).find((item) => item.id === option.id),
+  );
+  if (!currentVariantName || currentOptions.some((option) => !option)) {
+    return { status: "unavailable" };
+  }
+
+  const updatedLine: CartLine = {
+    ...line,
+    productName: product.name,
+    variantName: currentVariantName,
+    options: currentOptions.map((option) => ({
+      id: option!.id,
+      name: option!.name,
+      priceDeltaVnd: option!.priceDeltaVnd,
+    })),
+    unitPriceVnd: currentPriceVnd,
+  };
+  const changed =
+    updatedLine.productName !== line.productName ||
+    updatedLine.variantName !== line.variantName ||
+    updatedLine.unitPriceVnd !== line.unitPriceVnd ||
+    updatedLine.options.some((option, index) => {
+      const previous = line.options[index];
+      return option.name !== previous.name || option.priceDeltaVnd !== previous.priceDeltaVnd;
+    });
+
+  return { status: changed ? "changed" : "current", line: updatedLine, currentPriceVnd };
 }
 
 const EMPTY_CART: CartLine[] = [];
