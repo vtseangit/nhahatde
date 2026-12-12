@@ -6,9 +6,13 @@ import { EmptyState,ErrorNotice,PageHeading,Panel } from "../components";
 export default async function CatalogPage({searchParams}:{searchParams:Promise<{error?:string}>}) {
   const {error}=await searchParams;
   const db=await getStoreOwnerClient();
-  const [{data:cats,error:ce},{data:products,error:pe},{data:links},{data:optionGroups},{data:options},{data:comboRows},{data:comboItems}]=await Promise.all([
+  const initialProducts=await db.from("products").select("id,name,slug,description,is_active,category_id,is_combo,product_variants(id,name,price_vnd,is_active,is_available,sold_out_on)").order("name");
+  const legacySchema=Boolean(initialProducts.error?.message.includes("sold_out_on"));
+  const legacyProducts=legacySchema?await db.from("products").select("id,name,slug,description,is_active,category_id,is_combo,product_variants(id,name,price_vnd,is_active,is_available)").order("name"):null;
+  const products=legacyProducts?.data?.map(product=>({...product,product_variants:product.product_variants?.map(variant=>({...variant,sold_out_on:null}))??[]}))??initialProducts.data;
+  const pe=legacyProducts?.error??initialProducts.error;
+  const [{data:cats,error:ce},{data:links},{data:optionGroups},{data:options},{data:comboRows},{data:comboItems}]=await Promise.all([
     db.from("categories").select("id,name,slug,is_active,sort_order").order("sort_order"),
-    db.from("products").select("id,name,slug,description,is_active,category_id,is_combo,product_variants(id,name,price_vnd,is_active,is_available,sold_out_on)").order("name"),
     db.from("product_option_groups").select("product_id,option_group_id").order("sort_order"),
     db.from("option_groups").select("id,name,min_selections,max_selections,is_active,is_required").order("name"),
     db.from("options").select("id,option_group_id,name,price_delta_vnd,is_active,sort_order").order("sort_order"),

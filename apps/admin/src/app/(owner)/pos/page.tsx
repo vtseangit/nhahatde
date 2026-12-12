@@ -5,10 +5,17 @@ import PosForm from "./pos-form";
 export default async function PosPage({ searchParams }: { searchParams: Promise<{ error?: string; order?: string; total?: string }> }) {
   const { error, order, total } = await searchParams;
   const db = await getStoreOwnerClient();
-  const [{ data: variants, error: variantError }, { data: openSessions }] = await Promise.all([
-    db.from("product_variants").select("id,name,price_vnd,is_available,sold_out_on,products!inner(name,is_active,category_id)").eq("is_active", true).eq("products.is_active", true).order("name"),
+  const [{ data: openSessions }] = await Promise.all([
     db.from("table_sessions").select("id,opened_at,table_session_tables(table_id,unlinked_at,dining_tables(name))").eq("status", "open").order("opened_at"),
   ]);
+  const variantQuery = () => db.from("product_variants").select("id,name,price_vnd,is_available,sold_out_on,products!inner(name,is_active,category_id)").eq("is_active", true).eq("products.is_active", true).order("name");
+  const initialVariants = await variantQuery();
+  const legacySchema = Boolean(initialVariants.error?.message.includes("sold_out_on"));
+  const legacyVariants = legacySchema
+    ? await db.from("product_variants").select("id,name,price_vnd,is_available,products!inner(name,is_active,category_id)").eq("is_active", true).eq("products.is_active", true).order("name")
+    : null;
+  const variants = legacyVariants?.data?.map((variant) => ({ ...variant, sold_out_on: null })) ?? initialVariants.data;
+  const variantError = legacyVariants?.error ?? initialVariants.error;
   const storeDate = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
   const availableVariants = (variants ?? []).filter((variant) => variant.is_available || Boolean(variant.sold_out_on && variant.sold_out_on < storeDate));
   const categoryIds = [...new Set(availableVariants.map((variant) => {
