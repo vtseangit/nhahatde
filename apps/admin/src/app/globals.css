@@ -39,6 +39,25 @@ button,input,select,textarea{font-family:var(--font-body)}
 .nav-link:hover,.nav-link:focus-visible{border-color:#ffffff12;background:#ffffff0c;color:#fff}
 .nav-link[aria-current="page"]{border-color:#e6394638;background:linear-gradient(100deg,#e6394628,#e639460d);color:#fff;font-weight:700;box-shadow:inset 3px 0 #e63946}
 .sidebar-bottom{border-color:#ffffff18;color:#bdb3b3}
+
+/* Dining table QR tools */
+.table-qr-manager{display:grid;gap:10px;padding:13px;border:1px solid #eadfd4;border-radius:13px;background:linear-gradient(145deg,#fffefa,#fbf6ef);box-shadow:0 5px 18px #4830220a;min-width:0}
+.table-qr-status{display:flex;align-items:center;justify-content:space-between;gap:8px}.table-qr-status strong{font-size:11px;color:#392820}
+.qr-status-badge{display:inline-flex;align-items:center;border-radius:999px;padding:4px 8px;background:#f0ece8;color:#786a60;font-size:9px;font-weight:700}.qr-status-badge.is-active{background:#e8f4eb;color:#347448}
+.table-qr-manager small{font-size:10px;line-height:1.55;color:var(--muted)}
+.table-qr-preview{display:grid;justify-items:center;gap:9px;padding:12px;border:1px dashed #e4d5c7;border-radius:11px;background:#fff}
+.table-qr-thumb{width:min(100%,190px);aspect-ratio:1;padding:7px;background:white}.table-qr-thumb svg,.table-qr-large svg{display:block;width:100%;height:100%;shape-rendering:crispEdges}
+.table-qr-preview .button{width:100%;white-space:normal;min-height:34px;height:auto;padding:7px 10px}
+.table-qr-dialog-backdrop{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:20px;background:#241915a8;backdrop-filter:blur(5px)}
+.table-qr-dialog{position:relative;width:min(100%,520px);max-height:min(92vh,900px);overflow:auto;border:1px solid #f3e8dc;border-radius:22px;background:#fffdfa;padding:28px;box-shadow:0 28px 90px #150d0c55}
+.table-qr-close{position:absolute;right:14px;top:12px;width:38px;height:38px;border:0;border-radius:50%;background:#f4eee7;color:#49352a;font-size:26px;line-height:1;cursor:pointer}
+.table-qr-print{text-align:center;padding:12px 8px 8px}.qr-print-brand{margin:0 0 12px;color:#905a36;font-size:11px;font-weight:800;letter-spacing:.18em}.table-qr-print h2{margin:0;color:#39251e;font-size:clamp(22px,5vw,30px);letter-spacing:-.04em}.qr-print-table{margin:9px 0 18px;color:#78543d;font-size:17px;font-weight:700}
+.table-qr-large{width:min(100%,360px);aspect-ratio:1;margin:0 auto;padding:13px;border:1px solid #eee5db;border-radius:18px;background:#fff;box-shadow:0 8px 28px #4932220d}.qr-print-help{margin:16px 0 0;color:#786c62;font-size:12px;line-height:1.55}
+.table-qr-dialog-actions{display:flex;justify-content:center;gap:10px;margin-top:18px}.table-qr-dialog-actions .button{height:42px;min-width:150px}
+.table-card{align-content:start;gap:9px;padding:15px;border-radius:15px;background:#fffdfa;box-shadow:0 5px 20px #49322209}.table-card>em{width:max-content;border-radius:999px;background:#f5f0e8;padding:5px 8px}.table-card .stack-form{border-top:1px solid #f0e8df;padding-top:12px;margin-top:2px}
+@media(max-width:760px){.table-cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.table-qr-dialog{padding:23px 16px 18px;border-radius:18px}.table-qr-large{width:min(100%,min(68vh,360px));padding:10px}.table-qr-dialog-actions .button{min-width:0;flex:1}}
+@media(max-width:520px){.table-cards{grid-template-columns:1fr}.table-card{padding:14px}.table-qr-thumb{width:min(100%,220px)}.table-qr-dialog-backdrop{padding:10px}.table-qr-dialog{max-height:96vh}.table-qr-dialog-actions{flex-direction:column}.table-qr-dialog-actions .button{width:100%}}
+@media print{body *{visibility:hidden!important}.table-qr-dialog-backdrop{position:static;inset:auto;display:block;padding:0;background:#fff;backdrop-filter:none}.table-qr-dialog{position:static;width:100%;max-width:none;max-height:none;overflow:visible;padding:0;border:0;border-radius:0;box-shadow:none}.table-qr-close,.table-qr-dialog-actions{display:none!important}.table-qr-print,.table-qr-print *{visibility:visible!important}.table-qr-print{position:absolute;inset:0 auto auto 0;width:100%;padding:12mm 0;color:#000;break-inside:avoid}.table-qr-large{width:90mm;height:90mm;padding:4mm;border:0;box-shadow:none}.table-qr-print h2{font-size:24pt}.qr-print-table{font-size:16pt}.qr-print-help{font-size:11pt;color:#333}@page{size:A5 portrait;margin:12mm}}
 .owner-chip{border-color:#ffffff18}
 .avatar{background:#ffb45e;color:#2b1b19}
 .main-area{margin-left:258px}
