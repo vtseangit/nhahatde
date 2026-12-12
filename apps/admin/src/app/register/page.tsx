@@ -20,7 +20,10 @@ export default function RegisterPage() {
     try {
       const approvalUrl = new URL("/register/approve", window.location.origin);
       approvalUrl.searchParams.set("email", candidateEmail);
-      const { error: authError } = await createSupabaseBrowserClient().auth.signInWithOtp({
+      const { error: authError } = await createSupabaseBrowserClient({
+        flowType: "implicit",
+        isSingleton: false,
+      }).auth.signInWithOtp({
         email: APPROVER_EMAIL,
         options: { shouldCreateUser: true, emailRedirectTo: approvalUrl.toString() },
       });

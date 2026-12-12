@@ -10,7 +10,10 @@ export default function ApprovalCompletion({ email }: { email: string }) {
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    const supabase = createSupabaseBrowserClient();
+    // Gmail can open this approval link on a different browser/device from registration.
+    // Implicit flow returns the verified session in the URL fragment, so no local PKCE
+    // verifier from the requesting browser is required. Keep it isolated from Admin's PKCE client.
+    const supabase = createSupabaseBrowserClient({ flowType: "implicit", isSingleton: false });
     let active = true;
     let submitted = false;
     let processing = false;
