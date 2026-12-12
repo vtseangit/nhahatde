@@ -146,7 +146,6 @@ function ProductArtworkContent({
                     {productSymbol(product, categoryName)}
                 </span>
             )}
-            {!showImage && <small>{categoryName || "NHÀ HẠT DẺ"}</small>}
         </div>
     );
 }
@@ -189,10 +188,11 @@ function ProductCard({
                 </div>
                 <h3>{product.name}</h3>
                 {!canConfigure && product.variants.length > 0 && <p className="product-stock-note">{soldOutToday ? "Hết hàng hôm nay · Hẹn bạn ngày mai!" : "Tạm hết hàng"}</p>}
-                <p className="product-card__description">
-                    {product.description ||
-                        "Chưa có mô tả được cửa hàng cung cấp."}
-                </p>
+                {product.description && (
+                    <p className="product-card__description">
+                        {product.description}
+                    </p>
+                )}
                 <div className="product-card__bottom">
                     <strong>{priceLabel}</strong>
                     <button
@@ -354,10 +354,9 @@ function ProductDialog({
                 <div className="product-dialog__content">
                     <p className="eyebrow">{categoryName || "Thực đơn"}</p>
                     <h2 id="product-dialog-title">{product.name}</h2>
-                    <p className="muted">
-                        {product.description ||
-                            "Chưa có mô tả được cửa hàng cung cấp."}
-                    </p>
+                    {product.description && (
+                        <p className="muted">{product.description}</p>
+                    )}
                     {product.isCombo && product.comboComponents.length > 0 && (
                         <p className="muted">
                             Thành phần:{" "}
@@ -516,8 +515,7 @@ function ProductDialog({
                         </p>
                     )}
                     <p className="price-note">
-                        Giá hiển thị lấy từ menu hiện tại. Giá đặt cuối cùng cần
-                        được backend xác nhận.
+                        Giá cuối cùng sẽ được quán xác nhận khi tiếp nhận đơn.
                     </p>
                 </div>
             </section>
@@ -747,8 +745,8 @@ function CartDrawer({
                                 </strong>
                             </div>
                             <p>
-                                Phí giao hàng và ưu đãi (nếu có) chưa được tính.
-                                Giá cuối cùng phải được backend xác nhận.
+                                Chưa bao gồm phí phát sinh (nếu có). Quán sẽ xác
+                                nhận tổng tiền trước khi chuẩn bị món.
                             </p>
                         </div>
                     </>
@@ -986,8 +984,7 @@ export default function Storefront({
             <section className="hero" id="top">
                 <div className="hero__copy">
                     <p className="eyebrow">
-                        <span className="status-dot" /> Thực đơn từ dữ liệu cửa
-                        hàng
+                        <span className="status-dot" /> Món ngon nhà Hạt Dẻ
                     </p>
                     <h1>
                         Món ngon cho
@@ -995,8 +992,8 @@ export default function Storefront({
                         <em>ngày thêm vui.</em>
                     </h1>
                     <p className="hero__description">
-                        Khám phá món ăn và thức uống tại NHÀ HẠT DẺ. Giá và lựa
-                        chọn được lấy trực tiếp từ menu đang mở bán.
+                        Khám phá món ăn và thức uống tại NHÀ HẠT DẺ. Chọn món
+                        yêu thích, quán sẽ xác nhận đơn sớm nhất có thể.
                     </p>
                     <a
                         className="button button--primary hero__cta"
@@ -1008,7 +1005,7 @@ export default function Storefront({
                         Đã đặt món? Tra cứu đơn hàng
                     </a>
                     <div className="hero__footnote">
-                        <span>✦</span> Menu được cập nhật từ hệ thống cửa hàng
+                        <span>✦</span> Thực đơn được quán cập nhật mỗi ngày
                     </div>
                 </div>
                 <div className="hero__visual" aria-hidden="true">
@@ -1040,7 +1037,7 @@ export default function Storefront({
                         </h2>
                     </div>
                     <p className="section-note">
-                        Giá hiển thị theo cấu hình hiện tại trong cơ sở dữ liệu.
+                        Giá bán và lựa chọn món do quán cập nhật.
                     </p>
                 </div>
 
@@ -1056,9 +1053,7 @@ export default function Storefront({
                             <strong>Chưa thể tải menu thật</strong>
                             <p>{loadError}</p>
                             <small>
-                                Trang không dùng sản phẩm hoặc giá mẫu. Sau khi
-                                schema và menu được triển khai, hãy tải lại
-                                trang.
+                                Thực đơn chưa sẵn sàng. Vui lòng thử tải lại sau.
                             </small>
                         </div>
                         <button
@@ -1117,7 +1112,7 @@ export default function Storefront({
                 {loading ? (
                     <div className="menu-state" aria-live="polite">
                         <span className="loader" />
-                        <p>Đang tải menu từ cửa hàng…</p>
+                        <p>Đang tải thực đơn…</p>
                     </div>
                 ) : !loadError && filteredProducts.length === 0 ? (
                     <div className="menu-state menu-state--empty">
@@ -1125,12 +1120,12 @@ export default function Storefront({
                         <h3>
                             {search
                                 ? "Chưa tìm thấy món phù hợp"
-                                : "Menu đang được cập nhật"}
+                                : "Thực đơn đang được cập nhật"}
                         </h3>
                         <p>
                             {search
                                 ? "Thử từ khóa khác hoặc chọn danh mục khác."
-                                : "Chưa có món đang bán trong dữ liệu công khai của cửa hàng."}
+                                : "Hiện chưa có món nào được mở bán."}
                         </p>
                     </div>
                 ) : (
@@ -1151,9 +1146,8 @@ export default function Storefront({
                     </div>
                 )}
                 <p className="menu-disclaimer">
-                    Tình trạng tồn kho theo từng món chưa được cung cấp trong
-                    menu công khai. Đơn hàng chỉ có thể được xác nhận sau khi
-                    backend kiểm tra lại giá và khả năng phục vụ.
+                    Quán sẽ xác nhận tình trạng món và giá cuối cùng khi tiếp
+                    nhận đơn.
                 </p>
             </section>
 
@@ -1162,21 +1156,21 @@ export default function Storefront({
                     <span className="promise-icon">01</span>
                     <p>
                         <strong>Giá rõ ràng</strong>
-                        <small>Lấy từ menu cửa hàng</small>
+                        <small>Do quán cập nhật</small>
                     </p>
                 </div>
                 <div>
                     <span className="promise-icon">02</span>
                     <p>
                         <strong>Tùy chọn theo món</strong>
-                        <small>Chỉ hiện lựa chọn đã cấu hình</small>
+                        <small>Chọn theo sở thích của bạn</small>
                     </p>
                 </div>
                 <div>
                     <span className="promise-icon">03</span>
                     <p>
-                        <strong>Đặt món an toàn</strong>
-                        <small>Chưa tạo đơn khi backend chưa sẵn sàng</small>
+                        <strong>Quán xác nhận đơn</strong>
+                        <small>Kiểm tra món và giá trước khi chuẩn bị</small>
                     </p>
                 </div>
             </section>
@@ -1194,8 +1188,8 @@ export default function Storefront({
                         </h2>
                     </div>
                     <p className="section-note">
-                        Chỉ cần token bí mật được cấp sau khi gửi đơn để xem
-                        trạng thái. Hãy giữ token riêng tư.
+                        Nhập mã tra cứu được cấp sau khi đặt món để xem thông
+                        tin đơn hàng. Hãy giữ mã này riêng tư.
                     </p>
                 </div>
                 <OrderTracker receipt={orderReceipt} />
@@ -1212,8 +1206,7 @@ export default function Storefront({
                 <div className="footer-detail">
                     <strong>Thông tin cửa hàng</strong>
                     <p>
-                        {catalog?.storeAddress ??
-                            "Địa chỉ chưa được cấu hình công khai."}
+                        {catalog?.storeAddress ?? "Địa chỉ đang được cập nhật."}
                     </p>
                 </div>
                 <div className="footer-detail">

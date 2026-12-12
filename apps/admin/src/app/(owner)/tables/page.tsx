@@ -17,7 +17,7 @@ export default async function TablesPage({ searchParams }: { searchParams: Promi
   const tableLabel = (session: typeof activeSessions[number]) => session.table_session_tables.filter((link) => !link.unlinked_at).map((link) => link.dining_tables?.[0]?.name ?? "Bàn").join(", ") || "Bàn chưa liên kết";
 
   return <>
-    <PageHeading eyebrow="PHỤC VỤ TẠI QUÁN" title="Quản lý bàn" description="Các thay đổi phiên và liên kết bàn được xử lý bằng RPC Owner-only." />
+    <PageHeading eyebrow="PHỤC VỤ TẠI QUÁN" title="Quản lý bàn" description="Quản lý bàn, mã QR đặt món và các phiên khách đang dùng bàn." />
     <ErrorNotice message={error} />
     <div className="split-grid">
       <Panel title="Danh sách bàn" detail="Mỗi bàn chỉ có thể thuộc một phiên đang hoạt động">
@@ -32,7 +32,7 @@ export default async function TablesPage({ searchParams }: { searchParams: Promi
     <Panel title="Gộp hai phiên" detail="Chỉ gộp phiên đang mở và không còn đơn đang xử lý">
       {openSessions.length < 2 ? <p className="muted">Cần ít nhất hai phiên đang mở.</p> : <form action={mergeTableSessions} className="form-row"><label>Phiên nhận bàn<select name="target_session_id" required>{openSessions.map((session) => <option key={session.id} value={session.id}>{tableLabel(session)}</option>)}</select></label><label>Phiên cần gộp<select name="source_session_id" required>{openSessions.map((session) => <option key={session.id} value={session.id}>{tableLabel(session)}</option>)}</select></label><button className="button secondary">Gộp phiên</button></form>}
     </Panel>
-    <Panel title="Phiên đang hoạt động" detail="Tách, chuyển bàn hoặc đóng phiên; RPC sẽ chặn nếu còn đơn chưa hoàn tất">
+    <Panel title="Phiên đang hoạt động" detail="Không thể tách, chuyển hoặc đóng phiên khi còn đơn chưa hoàn tất.">
       {sessionError ? <p className="notice error">Không đọc được phiên bàn.</p> : !activeSessions.length ? <EmptyState title="Không có phiên mở" detail="Mở bàn mới ở khung phía trên." /> : <div className="simple-list">{activeSessions.map((session) => {
         const links = session.table_session_tables.filter((link) => !link.unlinked_at);
         const canMutate = session.status === "open";

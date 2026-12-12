@@ -21,19 +21,19 @@ async function OwnerFrame({ children }: { children: React.ReactNode }) {
                     <span className="brand-icon">🌰</span>
                     <span>
                         NHÀ HẠT DẺ
-                        <small>OWNER CONSOLE</small>
+                        <small>QUẢN TRỊ CỬA HÀNG</small>
                     </span>
                 </Link>
                 <div className="nav-label">VẬN HÀNH</div>
                 <OwnerNavigation />
                 <div className="sidebar-bottom">
-                    <span className="connection-dot" /> Kết nối qua Supabase
+                    <span className="connection-dot" /> Dữ liệu cửa hàng
                     <div className="owner-chip">
                         <span className="avatar">
                             {(access.owner.email?.[0] ?? "O").toUpperCase()}
                         </span>
                         <span className="owner-email">
-                            {access.owner.email ?? "Owner"}
+                            {access.owner.email ?? "Chủ cửa hàng"}
                             <small>Chủ cửa hàng</small>
                         </span>
                         <form action={logout}>
@@ -56,7 +56,7 @@ async function OwnerFrame({ children }: { children: React.ReactNode }) {
                         NHÀ HẠT DẺ <b>/</b> QUẢN TRỊ
                     </span>
                     <span className="topbar-right">
-                        ● <span>Phiên Owner đang hoạt động</span>
+                        ● <span>Đã đăng nhập</span>
                     </span>
                 </header>
                 <div className="content-area">{children}</div>
@@ -74,7 +74,7 @@ export default function OwnerLayout({
         <Suspense
             fallback={
                 <div className="loading-screen">
-                    Đang xác minh phiên Owner…
+                    Đang mở trang quản trị…
                 </div>
             }
         >

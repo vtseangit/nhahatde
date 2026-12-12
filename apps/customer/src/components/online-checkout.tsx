@@ -42,6 +42,15 @@ type TrackResult = {
 const money = (value: number) =>
     new Intl.NumberFormat("vi-VN").format(value) + " ₫";
 
+const orderStatusLabel: Record<string, string> = {
+    placed: "Mới đặt",
+    accepted: "Đã xác nhận",
+    preparing: "Đang chuẩn bị",
+    ready: "Sẵn sàng",
+    completed: "Hoàn thành",
+    cancelled: "Đã hủy",
+};
+
 export default function OnlineCheckout({
     lines,
     catalog,
@@ -226,7 +235,7 @@ export default function OnlineCheckout({
             }
             if (rpcError)
                 throw new Error(
-                    "Backend chưa nhận được đơn. Kiểm tra giờ nhận đơn, giá, lựa chọn, bàn và tồn kho rồi thử lại.",
+                    "Chưa thể gửi đơn. Vui lòng kiểm tra giờ nhận đơn, lựa chọn món và bàn rồi thử lại.",
                 );
             const response = result as OnlineOrderReceipt & {
                 error_code?: string;
@@ -278,15 +287,15 @@ export default function OnlineCheckout({
         }
     }
 
-    const placeSelector = <fieldset className="checkout-choice-group"><legend>Chọn chỗ thanh toán</legend><div className="checkout-place-options">
-        <label className={`checkout-place-choice${fulfillment === "dine_in" ? " is-selected" : ""}`}><input type="radio" name="fulfillment" value="dine_in" checked={fulfillment === "dine_in"} onChange={() => { setFulfillment("dine_in"); setTableBalance(null); setBalanceLoading(Boolean(tableId)); setBalanceError(""); onBalanceChange(null, null); }} /><span><b>Thanh toán tại bàn</b><small>Gộp số tiền các món chưa thanh toán theo bàn</small></span></label>
+    const placeSelector = <fieldset className="checkout-choice-group"><legend>Chọn hình thức dùng món</legend><div className="checkout-place-options">
+        <label className={`checkout-place-choice${fulfillment === "dine_in" ? " is-selected" : ""}`}><input type="radio" name="fulfillment" value="dine_in" checked={fulfillment === "dine_in"} onChange={() => { setFulfillment("dine_in"); setTableBalance(null); setBalanceLoading(Boolean(tableId)); setBalanceError(""); onBalanceChange(null, null); }} /><span><b>Dùng tại quán</b><small>Xem tổng tiền các đơn chưa thanh toán tại bàn</small></span></label>
         <label className={`checkout-place-choice${fulfillment === "pickup" ? " is-selected" : ""}`}><input type="radio" name="fulfillment" value="pickup" checked={fulfillment === "pickup"} onChange={() => { setFulfillment("pickup"); setTableBalance(null); setBalanceLoading(false); setBalanceError(""); onBalanceChange(null, null); }} /><span><b>{bankTransfer ? "Mang đi · thanh toán ngay" : "Mang đi · thanh toán khi nhận"}</b><small>{bankTransfer ? "Gửi đơn xong sẽ hiện QR chuyển khoản cho đơn này" : "Quán chưa cấu hình QR chuyển khoản để trả trước"}</small></span></label>
     </div></fieldset>;
     const tableSelector = <fieldset className="checkout-table-info checkout-choice-group">
-        <legend>Chọn bàn thanh toán</legend>
+        <legend>Chọn bàn</legend>
         {tablesLoading ? <small>Đang tải danh sách bàn…</small> : tablesError ? <small>{tablesError}</small> : !tables.length ? <small>Quán chưa có bàn khả dụng.</small> : <div className="checkout-table-list">{tables.map(table => <label className={`checkout-table-choice${tableId === table.id ? " is-selected" : ""}`} key={table.id}><input type="radio" name="table_id" value={table.id} checked={tableId === table.id} onChange={() => { setTableId(table.id); setTableBalance(null); setBalanceLoading(true); setBalanceError(""); onBalanceChange(null, null); }} /><span><b>{table.name}</b>{tableQr?.id === table.id && <small>Bàn từ mã QR đang quét</small>}</span>{tableId === table.id && <i aria-hidden="true">✓</i>}</label>)}</div>}
         {tableQr && <small className="checkout-qr-table-note">Đã chọn sẵn {tableQr.name}; bạn có thể chọn bàn khác.</small>}
-        {tableId && <div className="checkout-balance" aria-live="polite"><span>{tables.find(table => table.id === tableId)?.name ?? "Bàn"} · các món chưa thanh toán</span><strong>{balanceLoading ? "Đang tính…" : tableBalance === null ? "—" : money(tableBalance)}</strong>{balanceError && <small>{balanceError}</small>}<small>Số tiền này gồm các đơn đã gửi trước đó, chưa gồm giỏ món hiện tại.</small></div>}
+        {tableId && <div className="checkout-balance" aria-live="polite"><span>{tables.find(table => table.id === tableId)?.name ?? "Bàn"} · chưa thanh toán</span><strong>{balanceLoading ? "Đang tính…" : tableBalance === null ? "—" : money(tableBalance)}</strong>{balanceError && <small>{balanceError}</small>}<small>Đây là tiền của các đơn đã gửi trước đó, chưa gồm món trong giỏ.</small></div>}
     </fieldset>;
     return (
         <>
@@ -300,7 +309,7 @@ export default function OnlineCheckout({
                         {receipt.fulfillment === "dine_in"
                             ? "Dùng tại quán"
                             : "Mang đi"}
-                        . Tổng backend xác nhận:{" "}
+                        . Tổng tiền quán xác nhận:{" "}
                         {money(Number(receipt.total_vnd))}. Mã tra cứu bí mật
                         chỉ hiển thị cho bạn:
                     </p>
@@ -384,7 +393,7 @@ export default function OnlineCheckout({
                 <form className="checkout-form" onSubmit={submit}>
                     <strong>Thông tin đặt món</strong>
                     <label>
-                        Họ tên (bắt buộc)
+                        Tên người nhận (bắt buộc)
                         <input
                             name="guest_name"
                             maxLength={120}
@@ -394,7 +403,7 @@ export default function OnlineCheckout({
                     </label>
 
                     <label>
-                        Số điện thoại (cần số điện thoại hoặc email)
+                        Số điện thoại (để trống nếu nhập email)
                         <input name="guest_phone" type="tel" maxLength={32} autoComplete="tel" placeholder="Nhập số điện thoại hoặc để trống nếu dùng email" />
                     </label>
                     {fulfillment === "dine_in" && tableSelector}
@@ -412,7 +421,7 @@ export default function OnlineCheckout({
                     {placeSelector}
 
                     {paymentMethod === "bank_transfer" && bankTransfer && (
-                        <p className="muted">Sau khi gửi đơn, hệ thống sẽ hiển thị QR với đúng số tiền và nội dung thanh toán của đơn.</p>
+                        <p className="muted">Sau khi gửi đơn, mã QR sẽ hiển thị đúng số tiền và nội dung chuyển khoản.</p>
                     )}
                     <label>
                         Ghi chú
@@ -431,9 +440,11 @@ export default function OnlineCheckout({
                         {busy ? "Đang gửi…" : fulfillment === "pickup" && bankTransfer ? "Gửi đơn và thanh toán" : fulfillment === "pickup" ? "Gửi đơn · thanh toán khi nhận" : "Gửi đơn đến quán"}
                     </button>
                     <small>
-                        Họ tên là thông tin bắt buộc; nếu ăn tại quán, hãy chọn
-                        bàn. Quán xác nhận giá và khả năng phục vụ. Chuyển khoản
-                        chỉ được xác nhận sau khi quán đối soát tiền vào.
+                        {fulfillment === "dine_in"
+                            ? "Nhập số điện thoại hoặc email để quán liên hệ nếu cần. Quán sẽ xác nhận đơn trước khi chuẩn bị."
+                            : bankTransfer
+                              ? "Nhập số điện thoại hoặc email để quán liên hệ. Chỉ chuyển khoản sau khi mã QR hiển thị; quán sẽ xác nhận khi kiểm tra tiền vào."
+                              : "Nhập số điện thoại hoặc email để quán liên hệ. Bạn thanh toán khi nhận món."}
                     </small>
                 </form>
             )}
@@ -546,7 +557,7 @@ function OrderTrackerForm({ receipt }: { receipt: OnlineOrderReceipt | null }) {
                         {tracking.fulfillment === "dine_in"
                             ? "Dùng tại quán"
                             : "Mang đi"}{" "}
-                        · {tracking.status} ·{" "}
+                        · {orderStatusLabel[tracking.status ?? ""] ?? "Đang cập nhật"} ·{" "}
                         {money(Number(tracking.total_vnd ?? 0))}
                     </p>
                     {tracking.created_at && (
@@ -578,11 +589,7 @@ function OrderTrackerForm({ receipt }: { receipt: OnlineOrderReceipt | null }) {
                             ))}
                         </ul>
                     ) : null}
-                    <small>
-                        Trạng thái thanh toán được quán xác nhận thủ công; API
-                        tra cứu hiện không cung cấp trường trạng thái thanh
-                        toán.
-                    </small>
+                    <small>Trạng thái thanh toán sẽ được quán cập nhật sau khi kiểm tra.</small>
                 </section>
             )}
         </div>

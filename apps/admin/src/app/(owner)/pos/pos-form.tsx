@@ -37,7 +37,7 @@ export default function PosForm({ variants, sessions }: { variants: CatalogVaria
   };
   const total = lines.reduce((sum, line) => sum + Number(variants.find((item) => item.id === line.variant_id)?.price_vnd ?? 0) * line.quantity, 0);
 
-  if (!variants.length) return <div className="notice warning">Chưa có phiên bản giá đang bán. Kiểm tra catalog Supabase.</div>;
+  if (!variants.length) return <div className="notice warning">Chưa có phiên bản giá đang bán. Kiểm tra danh sách món trong mục Thực đơn.</div>;
 
   return <form action={createPosOrder} className="stack-form">
     <label>Món<select value={variantId} onChange={(event) => { const nextId = event.target.value; setVariantId(nextId); const nextVariant = variants.find((item) => item.id === nextId); const nextProduct = nextVariant ? (Array.isArray(nextVariant.products) ? nextVariant.products[0] : nextVariant.products) : null; const nextConfig = getPreparationConfig(nextProduct?.category_name ?? "", nextProduct?.name ?? ""); setPreparationChoice(nextConfig.defaultChoice); }}>
@@ -54,6 +54,6 @@ export default function PosForm({ variants, sessions }: { variants: CatalogVaria
     {fulfillment !== "dine_in" && <input type="hidden" name="table_session_id" value=""/>}
     <label>Ghi chú chung cho đơn<input name="note" maxLength={500} onChange={() => setKey(newKey())}/></label>
     <button className="button primary" disabled={!lines.length || !key}>Tạo đơn · {money(total)}</button>
-    <p className="fine-print">Backend tự xác minh giá, tùy chọn, tồn kho và quyền Owner trong một giao dịch. Tiền mặt POS được ghi nhận; chuyển khoản vẫn chờ đối soát.</p>
+    <p className="fine-print">Giá, lựa chọn và tình trạng món được kiểm tra trước khi ghi đơn. Hãy xác nhận thanh toán sau khi nhận hoặc kiểm tra giao dịch.</p>
   </form>;
 }

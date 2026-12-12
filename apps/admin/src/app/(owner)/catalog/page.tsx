@@ -283,7 +283,7 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
                       <summary>Thành phần combo</summary>
                       {(() => {
                         const combo = combosById.get(product.id);
-                        return combo ? <ComboEditor productId={product.id} price={combo.price_vnd} active={combo.is_active} variants={variantsForCombos} components={(comboItemsById.get(product.id) ?? []).map((item) => ({ variant_id: item.component_variant_id, quantity: item.quantity }))} /> : <p className="notice error">Thiếu cấu hình combo trong database.</p>;
+                        return combo ? <ComboEditor productId={product.id} price={combo.price_vnd} active={combo.is_active} variants={variantsForCombos} components={(comboItemsById.get(product.id) ?? []).map((item) => ({ variant_id: item.component_variant_id, quantity: item.quantity }))} /> : <p className="notice error">Chưa có thông tin cấu hình cho combo này.</p>;
                       })()}
                     </details>}
                   </div>

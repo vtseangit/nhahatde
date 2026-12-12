@@ -112,14 +112,14 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
     <PageHeading eyebrow="VẬN HÀNH" title="Đơn hàng" description="Xem chi tiết món, xử lý đơn và xác nhận thanh toán sau khi đã nhận tiền." />
     <ErrorNotice message={error} />
     <OrdersAutoRefresh />
-    {itemsResult.error || eventsResult.error || allTableLinksResult.error ? <p className="notice warning">Một phần chi tiết đơn hoặc lịch sử chưa tải được. Hãy kiểm tra quyền và quan hệ database.</p> : null}
-    <Panel title={view === "archive" ? "Đơn cũ" : "Đơn cần xử lý"} detail="Đơn chưa hoàn tất hoặc còn khoản chưa xác nhận sẽ ở đây. Đơn hoàn thành và đã thu được chuyển sang mục đơn cũ.">
+    {itemsResult.error || eventsResult.error || allTableLinksResult.error ? <p className="notice warning">Một phần chi tiết đơn hoặc lịch sử chưa tải được. Vui lòng tải lại trang hoặc liên hệ người quản lý hệ thống.</p> : null}
+    <Panel title={view === "archive" ? "Lịch sử đơn hàng" : "Đơn cần xử lý"} detail={view === "archive" ? "Các đơn đã hoàn tất và thanh toán hoặc đã hủy." : "Đơn mới, chưa hoàn tất hoặc còn khoản chưa thanh toán sẽ ở đây."}>
       <div className="order-view-tabs">
         <a className={view !== "archive" ? "active" : ""} href={ordersHref({ view: "active", status, period, from: rawFrom, to: rawTo, place, payment, page: 0 })}>Cần xử lý <b>{activeRows.length}</b></a>
-        <a className={view === "archive" ? "active" : ""} href={ordersHref({ view: "archive", status, period, from: rawFrom, to: rawTo, place, payment, page: 0 })}>Đơn cũ hơn <b>{archivedRows.length}</b></a>
+        <a className={view === "archive" ? "active" : ""} href={ordersHref({ view: "archive", status, period, from: rawFrom, to: rawTo, place, payment, page: 0 })}>Lịch sử <b>{archivedRows.length}</b></a>
       </div>
       <OrdersFilters key={[status ?? "", period, from, to, place, payment].join(":")} status={status??""} period={period} from={from} to={to} view={view === "archive" ? "archive" : "active"} place={place} payment={payment} />
-      {dbError ? <p className="notice error">Không tải được đơn. Kiểm tra migration và quyền Owner.</p> : !orders.length ? <EmptyState title={view === "archive" ? "Chưa có đơn cũ" : "Không có đơn cần xử lý"} detail={view === "archive" ? "Đơn hoàn tất và đã thu sẽ được lưu tại đây." : "Đơn mới hoặc còn việc cần làm sẽ xuất hiện tại đây."} /> : <div className="table-scroll"><table>
+      {dbError ? <p className="notice error">Chưa tải được danh sách đơn hàng. Vui lòng thử lại sau.</p> : !orders.length ? <EmptyState title={view === "archive" ? "Chưa có đơn cũ" : "Không có đơn cần xử lý"} detail={view === "archive" ? "Đơn đã hoàn tất sẽ được lưu tại đây." : "Đơn mới hoặc còn việc cần làm sẽ xuất hiện tại đây."} /> : <div className="table-scroll"><table>
         <thead><tr><th>Đơn / món</th><th>Khách</th><th>Phục vụ</th><th>Trạng thái</th><th>Thanh toán</th><th>Tổng</th><th>Ngày tạo</th><th>Thao tác</th></tr></thead>
         <tbody>{orders.map((order) => {
           const payment = order.payments?.[0];

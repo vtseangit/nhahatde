@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 
 const nav = [
     ["/dashboard", "Tổng quan", "◫"],
-    ["/pos", "Bán hàng POS", "＋"],
+    ["/pos", "Bán hàng tại quán", "＋"],
     ["/orders", "Đơn hàng", "▤"],
     ["/catalog", "Thực đơn", "◈"],
     ["/tables", "Bàn", "▦"],
