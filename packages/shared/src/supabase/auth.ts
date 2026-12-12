@@ -5,7 +5,7 @@ import { classifyOwnerProfile, ownerAccessRedirectPath, type OwnerAccess } from 
 export type { OwnerAccess, StoreOwner } from "./owner-access";
 export { ownerAccessRedirectPath } from "./owner-access";
 
-/** Verify the session and database-backed owner role under RLS. */
+/** Verify the JWT locally and the database-backed owner role under RLS. */
 export async function getStoreOwnerAccess(): Promise<OwnerAccess> {
   let supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>;
   try {
@@ -14,24 +14,31 @@ export async function getStoreOwnerAccess(): Promise<OwnerAccess> {
     return { status: "unavailable", reason: "configuration" };
   }
 
-  let user: Awaited<ReturnType<typeof supabase.auth.getUser>>["data"]["user"];
+  let userId: string | null = null;
+  let email: string | null = null;
   try {
-    const result = await supabase.auth.getUser();
+    // getUser() always makes a request to the Auth service. getClaims() verifies
+    // the signed JWT locally (using the cached signing key), then the profile
+    // lookup below still checks the role against Postgres RLS. This removes an
+    // avoidable network round trip from every Admin page and Server Action.
+    const result = await supabase.auth.getClaims();
     if (result.error) return { status: "unavailable", reason: "auth_service" };
-    user = result.data.user;
+    const claims = result.data?.claims;
+    userId = typeof claims?.sub === "string" ? claims.sub : null;
+    email = typeof claims?.email === "string" ? claims.email : null;
   } catch {
     return { status: "unavailable", reason: "auth_service" };
   }
-  if (!user) return { status: "unauthenticated" };
+  if (!userId) return { status: "unauthenticated" };
 
   try {
     const { data: profile, error } = await supabase
-      .from("profiles").select("role").eq("id", user.id).maybeSingle();
+      .from("profiles").select("role").eq("id", userId).maybeSingle();
     if (error) return { status: "unavailable", reason: "profile_lookup" };
     const profileAccess = classifyOwnerProfile(profile);
     if (profileAccess === "needs_setup") return { status: "needs_setup", reason: "missing_profile" };
     if (profileAccess === "forbidden") return { status: "forbidden" };
-    return { status: "owner", owner: { id: user.id, email: user.email ?? null } };
+    return { status: "owner", owner: { id: userId, email } };
   } catch {
     return { status: "unavailable", reason: "profile_lookup" };
   }
