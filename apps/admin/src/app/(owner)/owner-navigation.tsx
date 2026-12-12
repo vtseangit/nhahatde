@@ -17,7 +17,7 @@ const nav = [
 export function OwnerNavigation() {
     const router = useRouter();
     const pathname = usePathname();
-    const warmRoute = (href: string) => router.prefetch(href);
+    const warmRoute = (href: string) => router.prefetch(href, { kind: "full" });
 
     return (
         <nav aria-label="Điều hướng vận hành">
@@ -25,6 +25,7 @@ export function OwnerNavigation() {
                 <Link
                     key={href}
                     href={href}
+                    prefetch={true}
                     className={`nav-link${pathname === href || (href !== "/dashboard" && pathname.startsWith(`${href}/`)) ? " is-active" : ""}`}
                     aria-current={pathname === href || (href !== "/dashboard" && pathname.startsWith(`${href}/`)) ? "page" : undefined}
                     onMouseEnter={() => warmRoute(href)}
