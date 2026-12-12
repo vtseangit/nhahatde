@@ -3,9 +3,11 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { getStoreOwnerAccess, ownerAccessRedirectPath } from "@nha-hat-de/shared/supabase/auth";
 import { createSupabaseServerClient } from "@nha-hat-de/shared/supabase/server";
+import sharp from "sharp";
 import { decodeVietQrImage } from "@/lib/vietqr";
 async function ownerClient(){const a=await getStoreOwnerAccess();if(a.status!=="owner")redirect(ownerAccessRedirectPath(a));return createSupabaseServerClient();}
 function v(f:FormData,k:string){return String(f.get(k)??"").trim();}
+function slugFromName(name:string){return name.toLocaleLowerCase("vi").replace(/đ/g,"d").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");}
 function done(path:string,error?:string):never{revalidatePath(path);redirect(error?`${path}?error=${encodeURIComponent(error)}`:path);}
 export async function logout(){const db=await ownerClient();await db.auth.signOut();redirect("/login");}
 export async function transitionOrder(f:FormData){const db=await ownerClient(),s=v(f,"status"),note=v(f,"note");if(!["accepted","preparing","ready","completed","cancelled"].includes(s))done("/orders","Trạng thái không hợp lệ");if(s==="cancelled"&&note.length<5)done("/orders","Nhập lý do hủy đơn (ít nhất 5 ký tự) để lưu lịch sử.");const {error}=await db.rpc("transition_order",{p_order_id:v(f,"id"),p_to:s,p_note:note||null});done("/orders",error?"Backend từ chối chuyển trạng thái. Kiểm tra state machine và schema.":undefined);}
@@ -36,8 +38,50 @@ export async function saveBankTransferSettings(f:FormData){
  revalidatePath("/settings");revalidatePath("/");redirect("/settings?saved=1");
 }
 export async function createCategory(f:FormData){const db=await ownerClient(),name=v(f,"name"),slug=v(f,"slug");if(!name||!slug)done("/catalog","Tên và slug danh mục là bắt buộc");const {error}=await db.from("categories").insert({name,slug,is_active:true});done("/catalog",error?"Không tạo được danh mục. Kiểm tra dữ liệu trùng hoặc schema.":undefined);}
-export async function createProduct(f:FormData){const db=await ownerClient(),name=v(f,"name"),slug=v(f,"slug"),price=Number(v(f,"price"));if(!name||!slug||!Number.isSafeInteger(price)||price<0)done("/catalog","Nhập tên, slug và giá VND hợp lệ");const {data,error}=await db.from("products").insert({name,slug,category_id:v(f,"category")||null,is_active:false}).select("id").single();if(error||!data)done("/catalog","Không tạo được sản phẩm. Kiểm tra danh mục/slug và schema.");const {error:variantError}=await db.from("product_variants").insert({product_id:data.id,name:v(f,"variant")||"Mặc định",price_vnd:price,is_active:false,sort_order:0});if(variantError){await db.from("products").delete().eq("id",data.id);done("/catalog","Không tạo được phiên bản giá; đã thử dọn sản phẩm nháp.");}done("/catalog");}
-export async function updateProduct(f:FormData){const db=await ownerClient(),id=v(f,"id"),name=v(f,"name"),slug=v(f,"slug"),description=v(f,"description"),category=v(f,"category");if(!id||!name||name.length>120||!slug||!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)||description.length>2000)done("/catalog","Kiểm tra tên, slug và mô tả sản phẩm.");const {error}=await db.from("products").update({name,slug,description:description||null,category_id:category||null}).eq("id",id);done("/catalog",error?"Không cập nhật được sản phẩm. Slug có thể đã được dùng.":undefined);}
+const productImageTypes=new Set(["image/jpeg","image/png","image/webp"]);
+async function prepareProductImage(value:FormDataEntryValue|null){
+ if(!(value instanceof File)||value.size===0)return null;
+ if(value.size>5*1024*1024||!productImageTypes.has(value.type))done("/catalog","Ảnh món phải là JPEG, PNG hoặc WebP và tối đa 5 MB.");
+ try{
+  const buffer=await sharp(Buffer.from(await value.arrayBuffer()),{limitInputPixels:40_000_000}).rotate().resize(1400,1400,{fit:"inside",withoutEnlargement:true}).webp({quality:82,effort:4}).toBuffer();
+  if(buffer.length>2*1024*1024)done("/catalog","Ảnh sau khi tối ưu vẫn vượt quá 2 MB. Hãy chọn ảnh nhỏ hơn.");
+  return buffer;
+ }catch{done("/catalog","Không đọc được ảnh. Hãy chọn lại tệp JPEG, PNG hoặc WebP.");}
+}
+async function uploadProductImage(db:Awaited<ReturnType<typeof createSupabaseServerClient>>,productId:string,buffer:Buffer){
+ const objectPath=`products/${productId}/${crypto.randomUUID()}.webp`;
+ const {error}=await db.storage.from("product-images").upload(objectPath,buffer,{contentType:"image/webp",cacheControl:"31536000",upsert:false});
+ if(error)return null;
+ return `product-images/${objectPath}`;
+}
+export async function createProduct(f:FormData){
+ const db=await ownerClient(),name=v(f,"name"),slug=v(f,"slug")||slugFromName(name),priceText=v(f,"price"),price=Number(priceText),image=await prepareProductImage(f.get("image"));
+ if(!name||name.length>120||!slug||!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)||!priceText||!Number.isSafeInteger(price)||price<0)done("/catalog","Nhập tên, slug hợp lệ và giá VND không âm.");
+ const {data,error}=await db.from("products").insert({name,slug,category_id:v(f,"category")||null,is_active:false}).select("id").single();
+ if(error||!data)done("/catalog","Không tạo được sản phẩm. Kiểm tra danh mục/slug và schema.");
+ const {error:variantError}=await db.from("product_variants").insert({product_id:data.id,name:v(f,"variant")||"Mặc định",price_vnd:price,is_active:false,sort_order:0});
+ if(variantError){await db.from("products").delete().eq("id",data.id);done("/catalog","Không tạo được phiên bản giá; sản phẩm nháp đã được dọn.");}
+ if(image){
+  const imagePath=await uploadProductImage(db,data.id,image);
+  if(!imagePath)done("/catalog","Đã tạo món nháp nhưng chưa tải được ảnh. Kiểm tra Storage migration rồi thử lưu ảnh lại.");
+  const {error:imageError}=await db.from("products").update({image_path:imagePath}).eq("id",data.id);
+  if(imageError){await db.storage.from("product-images").remove([imagePath.slice("product-images/".length)]);done("/catalog","Đã tạo món nháp nhưng chưa gắn được ảnh. Hãy mở món và thử lại.");}
+ }
+ revalidatePath("/catalog");revalidatePath("/");redirect("/catalog?saved=created");
+}
+export async function updateProduct(f:FormData){
+ const db=await ownerClient(),id=v(f,"id"),name=v(f,"name"),slug=v(f,"slug"),description=v(f,"description"),category=v(f,"category"),image=await prepareProductImage(f.get("image"));
+ if(!id||!name||name.length>120||!slug||!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)||description.length>2000)done("/catalog","Kiểm tra tên, slug và mô tả sản phẩm.");
+ const {data:existing,error:lookupError}=await db.from("products").select("image_path").eq("id",id).maybeSingle();
+ if(lookupError||!existing)done("/catalog","Không tìm thấy món cần cập nhật.");
+ let imagePath:string|null=null;
+ if(image){imagePath=await uploadProductImage(db,id,image);if(!imagePath)done("/catalog","Không tải được ảnh vào Storage. Kiểm tra migration và thử lại.");}
+ const update={name,slug,description:description||null,category_id:category||null,...(imagePath?{image_path:imagePath}:{})};
+ const {error}=await db.from("products").update(update).eq("id",id);
+ if(error){if(imagePath)await db.storage.from("product-images").remove([imagePath.slice("product-images/".length)]);done("/catalog","Không cập nhật được sản phẩm. Slug có thể đã được dùng.");}
+ if(imagePath&&existing?.image_path?.startsWith(`product-images/products/${id}/`))await db.storage.from("product-images").remove([existing.image_path.slice("product-images/".length)]);
+ revalidatePath("/catalog");revalidatePath("/");redirect("/catalog?saved=updated");
+}
 export async function createVariant(f:FormData){const db=await ownerClient(),product=v(f,"product"),name=v(f,"name"),price=Number(v(f,"price"));if(!product||!name||name.length>80||!Number.isSafeInteger(price)||price<0)done("/catalog","Nhập tên phiên bản và giá VND hợp lệ.");const {data:rows}=await db.from("product_variants").select("sort_order").eq("product_id",product).order("sort_order",{ascending:false}).limit(1);const {error}=await db.from("product_variants").insert({product_id:product,name,price_vnd:price,is_active:false,is_available:true,sort_order:(rows?.[0]?.sort_order??-1)+1});done("/catalog",error?"Không tạo được phiên bản; tên có thể đã tồn tại.":undefined);}
 export async function createOptionGroup(f:FormData){const db=await ownerClient(),product=v(f,"product"),name=v(f,"name"),min=Number(v(f,"min")),max=Number(v(f,"max"));if(!product||!name||!Number.isInteger(min)||!Number.isInteger(max)||min<0||max<1||min>max||max>20)done("/catalog","Kiểm tra tên nhóm và giới hạn lựa chọn (0–20).");const {data:productRow}=await db.from("products").select("is_combo").eq("id",product).maybeSingle();if(!productRow||productRow.is_combo)done("/catalog","Nhóm tùy chọn chỉ gắn cho sản phẩm thường.");const {data:group,error}=await db.from("option_groups").insert({name,min_selections:min,max_selections:max,is_required:min>0,is_active:false}).select("id").single();if(error||!group)done("/catalog","Không tạo được nhóm tùy chọn.");const {error:linkError}=await db.from("product_option_groups").insert({product_id:product,option_group_id:group.id,sort_order:0});if(linkError){await db.from("option_groups").delete().eq("id",group.id);done("/catalog","Không gắn được nhóm vào sản phẩm.");}done("/catalog");}
 export async function addProductOption(f:FormData){const db=await ownerClient(),product=v(f,"product"),group=v(f,"group"),name=v(f,"name"),price=Number(v(f,"price"));if(!name||!Number.isSafeInteger(price)||price<0)done("/catalog","Nhập tên lựa chọn và phụ thu VND hợp lệ.");const {data:link}=await db.from("product_option_groups").select("product_id").eq("product_id",product).eq("option_group_id",group).maybeSingle();if(!link)done("/catalog","Nhóm không thuộc sản phẩm này.");const {error}=await db.from("options").insert({option_group_id:group,name,price_delta_vnd:price,is_active:true});done("/catalog",error?"Không thêm được lựa chọn; có thể tên đã tồn tại.":undefined);}
