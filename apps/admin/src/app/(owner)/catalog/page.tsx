@@ -1,5 +1,5 @@
 import Image from "next/image";
-import { getStoreOwnerClient } from "@nha-hat-de/shared/supabase/auth";
+import { getStoreOwnerPageClient } from "@/lib/owner-page";
 import {
   addProductOption,
   createCategory,
@@ -20,11 +20,11 @@ import ProductImageInput from "./product-image-input";
 import CategoryNameInput from "./category-name-input";
 import { EmptyState, ErrorNotice, PageHeading, Panel } from "../components";
 
-type CatalogSearch = { error?: string; saved?: string; q?: string; category?: string; status?: string };
+type CatalogSearch = { error?: string; q?: string; category?: string; status?: string };
 
 export default async function CatalogPage({ searchParams }: { searchParams: Promise<CatalogSearch> }) {
   const params = await searchParams;
-  const db = await getStoreOwnerClient();
+  const db = await getStoreOwnerPageClient();
   const initialProducts = await db
     .from("products")
     .select("id,name,slug,description,image_path,is_active,category_id,is_combo,product_variants(id,name,price_vnd,is_active,is_available,sold_out_on)")
@@ -64,7 +64,7 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
     .flatMap((product) =>
       (product.product_variants ?? [])
         .filter((variant) => variant.is_active)
-        .map((variant) => ({ id: variant.id, name: variant.name, price_vnd: variant.price_vnd, product_name: product.name })),
+        .map((variant) => ({ id: variant.id, name: variant.name, price_vnd: variant.price_vnd, product_name: product.name, product_active: product.is_active })),
     );
   const optionsByGroup = new Map<string, NonNullable<typeof options>>();
   for (const option of options ?? []) {
@@ -108,9 +108,6 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
         description="Thêm món, giá và ảnh một lần; thông tin sẽ dùng chung với trang đặt món."
       />
       <ErrorNotice message={params.error} />
-      {params.saved === "created" && <div className="notice success" role="status">Đã tạo món nháp. Kiểm tra ảnh và thông tin rồi bấm “Mở bán”.</div>}
-      {params.saved === "updated" && <div className="notice success" role="status">Đã lưu thông tin món và ảnh.</div>}
-
       <Panel title="Thêm món mới" detail="Ảnh sẽ tự tối ưu và hiện trong menu khách. Món mới được lưu ở trạng thái ẩn để bạn kiểm tra trước khi mở bán.">
         <form action={createProduct} className="catalog-create-form">
           <ProductImageInput />

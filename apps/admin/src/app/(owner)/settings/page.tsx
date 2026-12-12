@@ -1,11 +1,11 @@
 import Image from "next/image";
-import { getStoreOwnerClient } from "@nha-hat-de/shared/supabase/auth";
+import { getStoreOwnerPageClient as getStoreOwnerClient } from "@/lib/owner-page";
 import { saveBankTransferSettings,saveSettings,setBankTransferEnabled } from "../actions";
 import { ErrorNotice,PageHeading,Panel } from "../components";
 import QrSubmitButton from "./qr-submit-button";
 
 export default async function SettingsPage({searchParams}:{searchParams:Promise<{error?:string;saved?:string}>}){
-  const {error,saved}=await searchParams;
+  const {error}=await searchParams;
   const db=await getStoreOwnerClient();
   const {data,error:dbError}=await db.from("store_settings").select("store_name,timezone,currency,phone,address,business_hours_start,business_hours_end,is_accepting_orders").eq("id",1).maybeSingle();
   const {data:bank}=await db.from("bank_transfer_settings").select("bank_name,bank_bin,account_number,account_holder,qr_path,is_enabled").eq("id",1).maybeSingle();
@@ -15,7 +15,6 @@ export default async function SettingsPage({searchParams}:{searchParams:Promise<
   return <>
     <PageHeading eyebrow="THÔNG TIN CỬA HÀNG" title="Cài đặt" description="Thông tin cửa hàng, giờ nhận đơn và tài khoản thanh toán."/>
     <ErrorNotice message={error}/>
-    {saved==="1"&&<p className="notice success" role="status">Đã lưu và xác minh QR chuyển khoản. Bạn có thể bật nhận chuyển khoản.</p>}
     <div className="settings-grid">
       <Panel title="Cấu hình cửa hàng" detail="Số điện thoại và giờ hoạt động theo thông tin đã cung cấp">
         <ErrorNotice message={dbError?"Không tải được cài đặt từ Supabase.":undefined}/>

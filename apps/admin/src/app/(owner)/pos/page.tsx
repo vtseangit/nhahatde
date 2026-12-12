@@ -1,4 +1,4 @@
-import { getStoreOwnerClient } from "@nha-hat-de/shared/supabase/auth";
+import { getStoreOwnerPageClient as getStoreOwnerClient } from "@/lib/owner-page";
 import { ErrorNotice, PageHeading, Panel, formatVnd } from "../components";
 import PosForm from "./pos-form";
 

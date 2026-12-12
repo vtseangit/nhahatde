@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 
 const nav = [
     ["/dashboard", "Tổng quan", "◫"],
@@ -16,6 +16,7 @@ const nav = [
 
 export function OwnerNavigation() {
     const router = useRouter();
+    const pathname = usePathname();
     const warmRoute = (href: string) => router.prefetch(href);
 
     return (
@@ -24,8 +25,8 @@ export function OwnerNavigation() {
                 <Link
                     key={href}
                     href={href}
-                    prefetch={false}
-                    className="nav-link"
+                    className={`nav-link${pathname === href || (href !== "/dashboard" && pathname.startsWith(`${href}/`)) ? " is-active" : ""}`}
+                    aria-current={pathname === href || (href !== "/dashboard" && pathname.startsWith(`${href}/`)) ? "page" : undefined}
                     onMouseEnter={() => warmRoute(href)}
                     onFocus={() => warmRoute(href)}
                     onTouchStart={() => warmRoute(href)}

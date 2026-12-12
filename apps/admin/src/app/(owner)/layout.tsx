@@ -1,16 +1,15 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
-import {
-    getStoreOwnerAccess,
-    ownerAccessRedirectPath,
-} from "@nha-hat-de/shared/supabase/auth";
+import { ownerAccessRedirectPath } from "@nha-hat-de/shared/supabase/auth";
+import { getCachedStoreOwnerAccess } from "@/lib/owner-page";
 import { logout } from "./actions";
 import { OwnerNavigation } from "./owner-navigation";
 import OrderNotifications from "./order-notifications";
+import ActionToast from "./action-toast";
 
 async function OwnerFrame({ children }: { children: React.ReactNode }) {
-    const access = await getStoreOwnerAccess();
+    const access = await getCachedStoreOwnerAccess();
     if (access.status !== "owner") {
         redirect(ownerAccessRedirectPath(access));
     }
@@ -18,7 +17,7 @@ async function OwnerFrame({ children }: { children: React.ReactNode }) {
     return (
         <div className="admin-shell">
             <aside className="sidebar">
-                <Link href="/dashboard" prefetch={false} className="brand">
+                <Link href="/dashboard" className="brand">
                     <span className="brand-icon">🌰</span>
                     <span>
                         NHÀ HẠT DẺ
@@ -50,6 +49,7 @@ async function OwnerFrame({ children }: { children: React.ReactNode }) {
                 </div>
             </aside>
             <OrderNotifications />
+            <ActionToast />
             <main className="main-area">
                 <header className="topbar">
                     <span>

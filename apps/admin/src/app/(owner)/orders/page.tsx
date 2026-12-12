@@ -1,4 +1,4 @@
-import { getStoreOwnerClient } from "@nha-hat-de/shared/supabase/auth";
+import { getStoreOwnerPageClient as getStoreOwnerClient } from "@/lib/owner-page";
 import OrdersAutoRefresh from "./orders-auto-refresh";
 import OrderStatusControl, { PaymentCollectionControl } from "./order-controls";
 import OrdersFilters from "./orders-filters";
@@ -150,7 +150,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
             </td>
             <td>{order.guest_name ?? "Khách không cung cấp tên"}<small>{order.guest_phone ?? "Không cung cấp số điện thoại"}</small>{order.guest_email&&<small>{order.guest_email}</small>}</td>
             <td>{order.fulfillment === "dine_in" ? <><b>Dùng tại quán</b><small>{tableNames.length ? tableNames.join(", ") : "Chưa gắn bàn"}</small></> : <b>Mang đi</b>}</td>
-            <td><span className="status-pill">{statusLabel(order.status)}</span></td>
+            <td><span className="status-pill" data-status={order.status}>{statusLabel(order.status)}</span></td>
             <td>{payment ? <><PaymentCollectionControl key={`${payment.id}:${payment.status}`} paymentId={payment.id} paymentMethod={payment.method} initialStatus={payment.status}/><small>{payment.method === "bank_transfer" ? "Chuyển khoản" : "Tiền mặt"} · {formatVnd(payment.amount_vnd)}</small>{payment.method === "bank_transfer" && payment.bank_transfer_snapshot ? <small>Người nhận lúc đặt: {payment.bank_transfer_snapshot.bank_name} · {payment.bank_transfer_snapshot.account_number} · {payment.bank_transfer_snapshot.account_holder} · <a href={db.storage.from("payment-qr").getPublicUrl(payment.bank_transfer_snapshot.qr_path).data.publicUrl} target="_blank" rel="noreferrer">QR đã lưu</a></small> : null}{payment.method === "bank_transfer" && !payment.bank_transfer_snapshot ? <small>Đơn cũ chưa có snapshot người nhận.</small> : null}</> : "—"}</td>
             <td className="order-total">{formatVnd(order.total_vnd)}</td>
             <td>{dateTime(order.created_at)}</td>

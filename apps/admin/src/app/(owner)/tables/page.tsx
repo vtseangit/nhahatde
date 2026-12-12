@@ -1,4 +1,4 @@
-import { getStoreOwnerClient } from "@nha-hat-de/shared/supabase/auth";
+import { getStoreOwnerPageClient as getStoreOwnerClient } from "@/lib/owner-page";
 import { createDiningTable, mergeTableSessions, moveTableSession, openTableSession, splitTableSession, transitionSession, updateDiningTable } from "../actions";
 import { EmptyState, ErrorNotice, PageHeading, Panel, dateTime, statusLabel } from "../components";
 import { TableQrManager } from "./table-qr-manager";

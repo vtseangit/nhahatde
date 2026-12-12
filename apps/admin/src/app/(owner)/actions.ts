@@ -8,7 +8,32 @@ import { slugFromName } from "@/lib/catalog-slug";
 import { decodeVietQrImage } from "@/lib/vietqr";
 async function ownerClient(){const a=await getStoreOwnerAccess();if(a.status!=="owner")redirect(ownerAccessRedirectPath(a));return createSupabaseServerClient();}
 function v(f:FormData,k:string){return String(f.get(k)??"").trim();}
-function done(path:string,error?:string):never{revalidatePath(path);redirect(error?`${path}?error=${encodeURIComponent(error)}`:path);}
+function done(path:string,error?:string):never{if(error)redirect(`${path}?error=${encodeURIComponent(error)}`);revalidatePath(path);redirect(`${path}?saved=ok&toast=${Date.now().toString(36)}`);}
+async function comboPublishIssue(db:Awaited<ReturnType<typeof createSupabaseServerClient>>,price:number|null,items:readonly {variant_id:string;quantity:number}[]){
+ if(price===null||price<=0)return "Nhập giá combo lớn hơn 0 trước khi mở bán.";
+ if(items.length===0)return "Combo chưa có món thành phần. Mở “Thành phần combo” và thêm ít nhất một món đang bán.";
+ const {data:variants,error:variantError}=await db.from("product_variants").select("id,product_id,is_active").in("id",items.map(item=>item.variant_id));
+ if(variantError)return "Không xác minh được món thành phần. Tải lại thực đơn rồi thử lại.";
+ if(!variants||variants.length!==items.length)return "Có phiên bản thành phần không còn tồn tại. Cập nhật lại thành phần combo.";
+ if(variants.some(variant=>!variant.is_active))return "Có phiên bản thành phần đang tắt. Bật phiên bản đó hoặc thay bằng món khác.";
+ const {data:products,error:productError}=await db.from("products").select("id,name,is_active,is_combo").in("id",variants.map(variant=>variant.product_id));
+ if(productError)return "Không xác minh được trạng thái món thành phần. Tải lại thực đơn rồi thử lại.";
+ const productById=new Map((products??[]).map(product=>[product.id,product]));
+ if(variants.some(variant=>productById.get(variant.product_id)?.is_combo))return "Combo chỉ có thể chứa món thường, không thể lồng combo vào combo khác.";
+ const hidden=[...new Set(variants.flatMap(variant=>{const product=productById.get(variant.product_id);return product&&!product.is_active?[product.name]:[]}))];
+ if(hidden.length)return `Mở bán món thành phần trước: ${hidden.join(", ")}.`;
+ return null;
+}
+function comboSaveError(error:{code?:string;message?:string}|null,active:boolean){
+ if(!error)return undefined;
+ const message=error.message?.toLowerCase()??"";
+ if(error.code==="PGRST202"||error.code==="42883"||message.includes("schema cache")||message.includes("could not find the function")||message.includes("configured component recipe"))return "Backend chưa có cập nhật combo mới. Cần áp dụng migration 20261212000600_manual_combo_sellability.sql rồi thử lại.";
+ if(error.code==="42501"||message.includes("owner required"))return "Tài khoản hiện tại chưa có quyền Owner để sửa combo.";
+ if(message.includes("publishing requires"))return "Để mở bán, combo cần giá lớn hơn 0 và ít nhất một món thành phần.";
+ if(message.includes("active non-combo variant"))return "Mỗi món trong combo phải đang mở bán và không được là combo khác.";
+ if(message.includes("combo not found"))return "Không tìm thấy cấu hình combo trong dữ liệu. Tải lại thực đơn rồi thử lại.";
+ return active?`Backend từ chối mở bán combo (mã ${error.code??"không xác định"}). Kiểm tra migration và dữ liệu thành phần.`:`Backend từ chối lưu combo (mã ${error.code??"không xác định"}).`;
+}
 export async function logout(){const db=await ownerClient();await db.auth.signOut();redirect("/login");}
 export async function transitionOrder(f:FormData){const db=await ownerClient(),s=v(f,"status"),note=v(f,"note");if(!["accepted","preparing","ready","completed","cancelled"].includes(s))done("/orders","Trạng thái không hợp lệ");if(s==="cancelled"&&note.length<5)done("/orders","Nhập lý do hủy đơn (ít nhất 5 ký tự) để lưu lịch sử.");const {error}=await db.rpc("transition_order",{p_order_id:v(f,"id"),p_to:s,p_note:note||null});done("/orders",error?"Backend từ chối chuyển trạng thái. Kiểm tra state machine và schema.":undefined);}
 export async function confirmBankTransfer(f:FormData){const db=await ownerClient(),id=v(f,"payment_id");if(!id)done("/orders","Thiếu mã thanh toán.");const {data:payment,error:lookupError}=await db.from("payments").select("id,method,status").eq("id",id).maybeSingle();if(lookupError||!payment||payment.method!=="bank_transfer"||payment.status!=="pending")done("/orders","Chỉ xác nhận được khoản chuyển khoản đang chờ đối soát.");const {error}=await db.rpc("transition_payment",{p_payment_id:id,p_to:"captured",p_refunded_vnd:null,p_note:"Owner xác nhận đã đối soát chuyển khoản"});done("/orders",error?"Backend không xác nhận được khoản thanh toán.":undefined);}
@@ -35,7 +60,7 @@ export async function saveBankTransferSettings(f:FormData){
  if(uploadError)done("/settings","Không lưu được ảnh QR vào Supabase Storage.");
  const {error}=await db.rpc("save_bank_transfer_settings",{p_bank_name:bankName,p_bank_bin:bankBin,p_account_number:accountNumber,p_account_holder:accountHolder,p_qr_path:path,p_qr_payload:payload});
  if(error){await db.storage.from("payment-qr").remove([path]);done("/settings","Không lưu được tài khoản và QR. Kiểm tra migration/RLS.");}
- revalidatePath("/settings");revalidatePath("/");redirect("/settings?saved=1");
+ revalidatePath("/settings");revalidatePath("/");redirect(`/settings?saved=1&toast=${Date.now().toString(36)}`);
 }
 export async function createCategory(f:FormData){const db=await ownerClient(),name=v(f,"name"),slug=slugFromName(name);if(!name||name.length>80||!slug)done("/catalog","Nhập tên danh mục gồm chữ hoặc số để tự tạo slug.");const {error}=await db.from("categories").insert({name,slug,is_active:true});done("/catalog",error?"Không tạo được danh mục. Tên danh mục có thể đã được dùng.":undefined);}
 const productImageTypes=new Set(["image/jpeg","image/png","image/webp"]);
@@ -67,7 +92,7 @@ export async function createProduct(f:FormData){
   const {error:imageError}=await db.from("products").update({image_path:imagePath}).eq("id",data.id);
   if(imageError){await db.storage.from("product-images").remove([imagePath.slice("product-images/".length)]);done("/catalog","Đã tạo món nháp nhưng chưa gắn được ảnh. Hãy mở món và thử lại.");}
  }
- revalidatePath("/catalog");revalidatePath("/");redirect("/catalog?saved=created");
+ revalidatePath("/catalog");revalidatePath("/");redirect(`/catalog?saved=created&toast=${Date.now().toString(36)}`);
 }
 export async function updateProduct(f:FormData){
  const db=await ownerClient(),id=v(f,"id"),name=v(f,"name"),slug=v(f,"slug"),description=v(f,"description"),category=v(f,"category"),image=await prepareProductImage(f.get("image"));
@@ -80,7 +105,7 @@ export async function updateProduct(f:FormData){
  const {error}=await db.from("products").update(update).eq("id",id);
  if(error){if(imagePath)await db.storage.from("product-images").remove([imagePath.slice("product-images/".length)]);done("/catalog","Không cập nhật được sản phẩm. Slug có thể đã được dùng.");}
  if(imagePath&&existing?.image_path?.startsWith(`product-images/products/${id}/`))await db.storage.from("product-images").remove([existing.image_path.slice("product-images/".length)]);
- revalidatePath("/catalog");revalidatePath("/");redirect("/catalog?saved=updated");
+ revalidatePath("/catalog");revalidatePath("/");redirect(`/catalog?saved=updated&toast=${Date.now().toString(36)}`);
 }
 export async function createVariant(f:FormData){const db=await ownerClient(),product=v(f,"product"),name=v(f,"name"),price=Number(v(f,"price"));if(!product||!name||name.length>80||!Number.isSafeInteger(price)||price<0)done("/catalog","Nhập tên phiên bản và giá VND hợp lệ.");const {data:rows}=await db.from("product_variants").select("sort_order").eq("product_id",product).order("sort_order",{ascending:false}).limit(1);const {error}=await db.from("product_variants").insert({product_id:product,name,price_vnd:price,is_active:true,is_available:true,sort_order:(rows?.[0]?.sort_order??-1)+1});revalidatePath("/catalog");revalidatePath("/");done("/catalog",error?"Không tạo được phiên bản; tên có thể đã tồn tại.":undefined);}
 export async function createOptionGroup(f:FormData){const db=await ownerClient(),product=v(f,"product"),name=v(f,"name"),min=Number(v(f,"min")),max=Number(v(f,"max"));if(!product||!name||!Number.isInteger(min)||!Number.isInteger(max)||min<0||max<1||min>max||max>20)done("/catalog","Kiểm tra tên nhóm và giới hạn lựa chọn (0–20).");const {data:productRow}=await db.from("products").select("is_combo").eq("id",product).maybeSingle();if(!productRow||productRow.is_combo)done("/catalog","Nhóm tùy chọn chỉ gắn cho sản phẩm thường.");const {data:group,error}=await db.from("option_groups").insert({name,min_selections:min,max_selections:max,is_required:min>0,is_active:false}).select("id").single();if(error||!group)done("/catalog","Không tạo được nhóm tùy chọn.");const {error:linkError}=await db.from("product_option_groups").insert({product_id:product,option_group_id:group.id,sort_order:0});if(linkError){await db.from("option_groups").delete().eq("id",group.id);done("/catalog","Không gắn được nhóm vào sản phẩm.");}done("/catalog");}
@@ -97,9 +122,10 @@ export async function setProductActive(f:FormData){
    db.from("combo_items").select("component_variant_id,quantity").eq("combo_product_id",id).order("sort_order"),
   ]);
   if(!combo)done("/catalog","Combo chưa có cấu hình giá.");
+  if(active){const issue=await comboPublishIssue(db,combo.price_vnd,(items??[]).map(item=>({variant_id:item.component_variant_id,quantity:item.quantity})));if(issue)done("/catalog",issue);}
   const {error}=await db.rpc("save_combo_configuration",{p_product_id:id,p_price_vnd:combo.price_vnd,p_items:(items??[]).map(item=>({variant_id:item.component_variant_id,quantity:item.quantity})),p_is_active:active});
   revalidatePath("/catalog");revalidatePath("/");
-  done("/catalog",error?(active?"Chưa thể mở bán combo. Kiểm tra giá và thành phần đang bán.":"Không cập nhật được trạng thái combo."):undefined);
+  done("/catalog",comboSaveError(error,active));
  }
  if(active){
   const {data:variants,error}=await db.from("product_variants").select("id").eq("product_id",id);
@@ -133,8 +159,9 @@ export async function saveComboConfiguration(f:FormData){
  let items:unknown;try{items=JSON.parse(v(f,"items"));}catch{done("/catalog","Danh sách thành phần combo không hợp lệ.");}
  const price=rawPrice===""?null:Number(rawPrice);
  if(!product||(price!==null&&(!Number.isSafeInteger(price)||price<0))||!Array.isArray(items)||items.length>30||items.some((item)=>!item||typeof item.variant_id!=="string"||!Number.isInteger(item.quantity)||item.quantity<1||item.quantity>20)||new Set(items.map((item)=>item.variant_id)).size!==items.length)done("/catalog","Kiểm tra giá và thành phần combo; mỗi phiên bản chỉ được khai báo một lần.");
+ if(active){const issue=await comboPublishIssue(db,price,items as {variant_id:string;quantity:number}[]);if(issue)done("/catalog",issue);}
  const {error}=await db.rpc("save_combo_configuration",{p_product_id:product,p_price_vnd:price,p_items:items,p_is_active:active});
- revalidatePath("/catalog");revalidatePath("/");done("/catalog",error?(active?"Chưa thể mở bán combo. Kiểm tra giá và các thành phần đang bán.":"Không lưu được cấu hình combo."):undefined);
+ revalidatePath("/catalog");revalidatePath("/");done("/catalog",comboSaveError(error,active));
 }
 export async function saveComboPrice(f:FormData){
  const db=await ownerClient(),product=v(f,"product"),rawPrice=v(f,"price"),price=rawPrice===""?null:Number(rawPrice);
@@ -145,7 +172,7 @@ export async function saveComboPrice(f:FormData){
  ]);
  if(!combo)done("/catalog","Không tìm thấy cấu hình combo.");
  const {error}=await db.rpc("save_combo_configuration",{p_product_id:product,p_price_vnd:price,p_items:(items??[]).map(item=>({variant_id:item.component_variant_id,quantity:item.quantity})),p_is_active:combo.is_active});
- revalidatePath("/catalog");revalidatePath("/");done("/catalog",error?(combo.is_active?"Không lưu được giá: combo đang bán cần giá dương và thành phần hợp lệ.":"Không lưu được giá combo."):undefined);
+ revalidatePath("/catalog");revalidatePath("/");done("/catalog",comboSaveError(error,combo.is_active));
 }
 export async function saveLowStockThreshold(f:FormData){
  const db=await ownerClient(),id=v(f,"ingredient"),raw=v(f,"threshold");
