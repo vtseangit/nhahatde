@@ -457,9 +457,9 @@ export default function OnlineCheckout({
                         {busy ? "Đang gửi…" : "Gửi đơn đến quán"}
                     </button>
                     <small>
-                        Tên, số điện thoại và email đều tùy chọn. Backend xác
-                        minh giá, lựa chọn, QR bàn và tồn kho. Chuyển khoản chỉ
-                        được xác nhận sau khi quán đối soát tiền vào.
+                        Họ tên là thông tin bắt buộc; nếu ăn tại quán, hãy chọn
+                        bàn. Quán xác nhận giá và khả năng phục vụ. Chuyển khoản
+                        chỉ được xác nhận sau khi quán đối soát tiền vào.
                     </small>
                 </form>
             )}
