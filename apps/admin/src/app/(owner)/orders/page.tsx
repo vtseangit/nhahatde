@@ -1,21 +1,36 @@
 import { getStoreOwnerClient } from "@nha-hat-de/shared/supabase/auth";
-import { confirmBankTransfer, confirmCashPayment, transitionOrder } from "../actions";
 import OrdersAutoRefresh from "./orders-auto-refresh";
+import OrderStatusControl, { PaymentCollectionControl } from "./order-controls";
+import OrdersFilters from "./orders-filters";
 import { ErrorNotice, EmptyState, PageHeading, Panel, formatVnd, dateTime, statusLabel } from "../components";
-
-const next: Record<string, string[]> = {
-  placed: ["accepted", "cancelled"],
-  accepted: ["preparing", "cancelled"],
-  preparing: ["ready", "cancelled"],
-  ready: ["completed"],
-};
 
 type OrderItemRow = { order_id: string; item_snapshot: unknown; quantity: number; unit_price_vnd: number; selected_options: unknown };
 type OrderEventRow = { order_id: string; from_status: string | null; to_status: string; note: string | null; created_at: string };
 type TableLinkRow = { session_id: string; dining_tables: { name: string } | { name: string }[] | null };
 
-export default async function OrdersPage({ searchParams }: { searchParams: Promise<{ error?: string; status?: string; from?: string; to?: string; page?: string }> }) {
-  const { error, status, from, to, page: rawPage } = await searchParams;
+function localTodayParts() {
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
+  const value = (type: string) => Number(parts.find((part) => part.type === type)?.value);
+  return { year: value("year"), month: value("month"), day: value("day") };
+}
+function dateText(date: Date) { return date.toISOString().slice(0, 10); }
+function resolvePreset(period: string) {
+  const { year, month, day } = localTodayParts();
+  const today = new Date(Date.UTC(year, month - 1, day));
+  const monday = new Date(today);
+  monday.setUTCDate(today.getUTCDate() - ((today.getUTCDay() + 6) % 7));
+  if (period === "today") return { from: dateText(today), to: dateText(today) };
+  if (period === "this_week") return { from: dateText(monday), to: dateText(today) };
+  if (period === "last_week") { const end = new Date(monday); end.setUTCDate(end.getUTCDate() - 1); const start = new Date(end); start.setUTCDate(start.getUTCDate() - 6); return { from: dateText(start), to: dateText(end) }; }
+  if (period === "this_month") return { from: dateText(new Date(Date.UTC(year, month - 1, 1))), to: dateText(today) };
+  if (period === "last_month") return { from: dateText(new Date(Date.UTC(year, month - 2, 1))), to: dateText(new Date(Date.UTC(year, month - 1, 0))) };
+  return null;
+}
+
+export default async function OrdersPage({ searchParams }: { searchParams: Promise<{ error?: string; status?: string; from?: string; to?: string; period?: string; page?: string }> }) {
+  const { error, status, from: rawFrom, to: rawTo, period = "custom", page: rawPage } = await searchParams;
+  const preset = resolvePreset(period);
+  const from = preset?.from ?? rawFrom ?? "", to = preset?.to ?? rawTo ?? "";
   const pageSize=100, page=Math.max(0,Math.min(10000,Number.isInteger(Number(rawPage))?Number(rawPage):0));
   const db = await getStoreOwnerClient();
   let orderQuery = db
@@ -70,7 +85,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
     <OrdersAutoRefresh />
     {itemsResult.error || eventsResult.error || tableLinksResult.error ? <p className="notice warning">Một phần chi tiết đơn hoặc lịch sử chưa tải được. Hãy kiểm tra quyền và quan hệ database.</p> : null}
     <Panel title="Đơn hàng" detail="Lọc theo trạng thái và ngày tạo; mỗi trang hiển thị tối đa 100 đơn. Thanh toán chỉ xác nhận sau khi nhận tiền.">
-      <form method="get" className="form-row"><label>Trạng thái<select name="status" defaultValue={status??""}><option value="">Tất cả</option>{["placed","accepted","preparing","ready","completed","cancelled"].map(s=><option key={s} value={s}>{statusLabel(s)}</option>)}</select></label><label>Từ ngày<input type="date" name="from" defaultValue={from}/></label><label>Đến ngày (bao gồm)<input type="date" name="to" defaultValue={to}/></label><button className="button secondary tiny">Lọc</button></form>
+      <OrdersFilters status={status??""} period={period} from={from} to={to} />
       {dbError ? <p className="notice error">Không tải được đơn. Kiểm tra migration và quyền Owner.</p> : !orders?.length ? <EmptyState title="Chưa có đơn hàng" detail="Các đơn thật sẽ xuất hiện khi được backend tạo." /> : <div className="table-scroll"><table>
         <thead><tr><th>Đơn / món</th><th>Khách</th><th>Phục vụ</th><th>Trạng thái</th><th>Thanh toán</th><th>Ngày tạo</th><th>Tổng</th><th>Thao tác</th></tr></thead>
         <tbody>{orders.map((order) => {
@@ -100,15 +115,11 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
             </td>
             <td>{order.guest_name ?? "Khách không cung cấp tên"}<small>{order.guest_phone ?? "Không cung cấp số điện thoại"}</small>{order.guest_email&&<small>{order.guest_email}</small>}</td>
             <td>{order.fulfillment === "dine_in" ? <><b>Dùng tại quán</b><small>{tableNames.length ? tableNames.join(", ") : "Chưa gắn bàn"}</small></> : <b>Mang đi</b>}</td>
-            <td><span className="status-pill">{statusLabel(order.status)}</span></td>
-            <td>{payment ? <><span className="status-pill">{statusLabel(payment.status)}</span><small>{payment.method === "bank_transfer" ? "Chuyển khoản" : "Tiền mặt"} · {formatVnd(payment.amount_vnd)}</small>{payment.method === "bank_transfer" && payment.bank_transfer_snapshot ? <small>Người nhận lúc đặt: {payment.bank_transfer_snapshot.bank_name} · {payment.bank_transfer_snapshot.account_number} · {payment.bank_transfer_snapshot.account_holder} · <a href={db.storage.from("payment-qr").getPublicUrl(payment.bank_transfer_snapshot.qr_path).data.publicUrl} target="_blank" rel="noreferrer">QR đã lưu</a></small> : null}{payment.method === "bank_transfer" && !payment.bank_transfer_snapshot ? <small>Đơn cũ chưa có snapshot người nhận.</small> : null}</> : "—"}</td>
+            <td><OrderStatusControl key={`${order.id}:${order.status}`} orderId={order.id} initialOrderStatus={order.status} /></td>
+            <td>{payment ? <><PaymentCollectionControl key={`${payment.id}:${payment.status}`} paymentId={payment.id} paymentMethod={payment.method} initialStatus={payment.status}/><small>{payment.method === "bank_transfer" ? "Chuyển khoản" : "Tiền mặt"} · {formatVnd(payment.amount_vnd)}</small>{payment.method === "bank_transfer" && payment.bank_transfer_snapshot ? <small>Người nhận lúc đặt: {payment.bank_transfer_snapshot.bank_name} · {payment.bank_transfer_snapshot.account_number} · {payment.bank_transfer_snapshot.account_holder} · <a href={db.storage.from("payment-qr").getPublicUrl(payment.bank_transfer_snapshot.qr_path).data.publicUrl} target="_blank" rel="noreferrer">QR đã lưu</a></small> : null}{payment.method === "bank_transfer" && !payment.bank_transfer_snapshot ? <small>Đơn cũ chưa có snapshot người nhận.</small> : null}</> : "—"}</td>
             <td>{dateTime(order.created_at)}</td>
             <td>{formatVnd(order.total_vnd)}</td>
-            <td><div className="stack-form">
-              {payment?.method === "bank_transfer" && payment.status === "pending" ? <form action={confirmBankTransfer}><input type="hidden" name="payment_id" value={payment.id} /><button className="button tiny">Xác nhận đã nhận chuyển khoản</button></form> : null}
-              {payment?.method === "cash" && payment.status === "pending" ? <form action={confirmCashPayment}><input type="hidden" name="payment_id" value={payment.id} /><button className="button tiny">Xác nhận đã thu tiền mặt</button></form> : null}
-              {next[order.status]?.length ? <form action={transitionOrder} className="inline-form"><input type="hidden" name="id" value={order.id} /><select name="status" aria-label="Trạng thái mới">{next[order.status].map((status) => <option key={status} value={status}>{statusLabel(status)}</option>)}</select><input name="note" aria-label="Ghi chú trạng thái hoặc lý do hủy" placeholder="Lý do hủy (bắt buộc khi hủy)" maxLength={500} /><button className="button tiny">Cập nhật đơn</button></form> : null}
-            </div></td>
+            <td><small>Trạng thái và thanh toán được cập nhật độc lập.</small></td>
           </tr>;
         })}</tbody>
       </table></div>}
