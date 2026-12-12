@@ -175,15 +175,17 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
                       {imageUrl ? <Image src={imageUrl} alt={product.name} width={76} height={76} unoptimized /> : <span>🍽️</span>}
                     </div>
                     <div className="catalog-item-main">
-                      <div className="catalog-item-title"><h3>{product.name}</h3><span className={`status-pill ${product.is_active ? "active" : "paused"}`}>{product.is_active ? "Đang bán" : "Đang ẩn"}</span></div>
+                      <div className="catalog-item-title">
+                        <h3>{product.name}</h3>
+                        {!product.is_combo ? <form action={setProductActive} className="catalog-status-form">
+                          <input type="hidden" name="id" value={product.id} />
+                          <input type="hidden" name="active" value={String(!product.is_active)} />
+                          <button className={`status-pill catalog-status-toggle ${product.is_active ? "active" : "paused"}`} aria-label={product.is_active ? `Ẩn ${product.name}` : `Mở bán ${product.name}`}>{product.is_active ? "Đang bán" : "Đang ẩn"}</button>
+                        </form> : <span className={`status-pill ${product.is_active ? "active" : "paused"}`}>{product.is_active ? "Đang bán" : "Đang ẩn"}</span>}
+                      </div>
                       <p>{categoryName}{product.is_combo ? " · Combo" : ""}</p>
                       {product.is_combo && <strong>{combosById.get(product.id)?.price_vnd == null ? "Chưa có giá combo" : `Giá combo: ${formatVnd(Number(combosById.get(product.id)?.price_vnd))}`}</strong>}
                     </div>
-                    {!product.is_combo && <form action={setProductActive}>
-                      <input type="hidden" name="id" value={product.id} />
-                      <input type="hidden" name="active" value={String(!product.is_active)} />
-                      <button className={`button tiny ${product.is_active ? "secondary" : "primary"}`}>{product.is_active ? "Tạm ẩn" : "Mở bán"}</button>
-                    </form>}
                   </div>
 
                   {!product.is_combo && productVariants.length > 0 && <div className="catalog-variants">
