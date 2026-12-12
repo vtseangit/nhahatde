@@ -9,7 +9,21 @@ export default function LoginPage() {
     setBusy(true); setError("");
     try {
       const { error: authError } = await createSupabaseBrowserClient().auth.signInWithPassword({ email: String(formData.get("email") ?? "").trim(), password: String(formData.get("password") ?? "") });
-      if (authError) { setError("Đăng nhập thất bại. Kiểm tra thông tin tài khoản Owner."); return; }
+      if (authError) {
+        const code = authError.code?.toLowerCase() ?? "";
+        if (code === "email_not_confirmed") {
+          setError("Email này chưa được xác nhận. Hãy hoàn tất liên kết mời trong hộp thư trước khi đăng nhập.");
+        } else if (code === "invalid_credentials") {
+          setError("Supabase từ chối thông tin đăng nhập (invalid_credentials). Kiểm tra đúng email tài khoản và mật khẩu đã đặt cho tài khoản này.");
+        } else if (code === "over_request_rate_limit" || code === "too_many_requests") {
+          setError("Đăng nhập đã thử quá nhiều lần. Chờ ít phút rồi thử lại.");
+        } else if (code === "user_banned") {
+          setError("Tài khoản đang bị tạm khóa. Liên hệ chủ dự án để kiểm tra.");
+        } else {
+          setError(`Supabase không xác thực được tài khoản (${code || authError.name}). ${authError.message}`);
+        }
+        return;
+      }
       router.push("/dashboard");
       router.refresh();
     } catch { setError("Chưa kết nối được Supabase. Kiểm tra cấu hình local của ứng dụng Admin."); }
