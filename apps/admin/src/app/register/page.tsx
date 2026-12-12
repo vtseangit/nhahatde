@@ -4,6 +4,7 @@ import { useState } from "react";
 import { createSupabaseBrowserClient } from "@nha-hat-de/shared/supabase/client";
 
 const APPROVER_EMAIL = "trfvws@gmail.com";
+const PRODUCTION_ADMIN_URL = "https://nhahatde-v1vu.vercel.app";
 
 export default function RegisterPage() {
   const [busy, setBusy] = useState(false);
@@ -18,7 +19,12 @@ export default function RegisterPage() {
     }
     setBusy(true); setError(""); setNotice("");
     try {
-      const approvalUrl = new URL("/register/approve", window.location.origin);
+      // Vercel preview URLs are not in Supabase's production redirect allowlist.
+      // Always return email approvals to the canonical Production domain.
+      const appOrigin = window.location.hostname === "localhost"
+        ? window.location.origin
+        : PRODUCTION_ADMIN_URL;
+      const approvalUrl = new URL("/register/approve", appOrigin);
       approvalUrl.searchParams.set("email", candidateEmail);
       const { error: authError } = await createSupabaseBrowserClient({
         flowType: "implicit",
