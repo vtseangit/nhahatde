@@ -13,16 +13,61 @@ export default function ApprovalCompletion({ email }: { email: string }) {
     const supabase = createSupabaseBrowserClient();
     let active = true;
     let submitted = false;
+    let processing = false;
 
     async function completeApproval() {
-      if (submitted) return;
+      if (submitted || processing) return;
+      processing = true;
+      setMessage("Đang xác minh email gốc…");
+      const params = new URLSearchParams(window.location.search);
+      const authError = params.get("error_description") ?? params.get("error");
+      if (authError) {
+        submitted = true;
+        setFailed(true);
+        setMessage("Liên kết xác nhận đã hết hạn hoặc không hợp lệ. Hãy quay lại trang đăng ký để gửi liên kết mới.");
+        processing = false;
+        return;
+      }
+
+      let { data: { session } } = await supabase.auth.getSession();
+      // PKCE links normally exchange their code during client initialization. Retry explicitly
+      // here in case the browser initialized before the callback URL was fully hydrated.
+      const code = params.get("code");
+      if (!session && code) {
+        const { data, error } = await supabase.auth.exchangeCodeForSession(code);
+        if (error) {
+          submitted = true;
+          setFailed(true);
+          setMessage("Không xác minh được liên kết. Hãy quay lại trang đăng ký để gửi liên kết mới.");
+          processing = false;
+          return;
+        }
+        session = data.session;
+      }
+      if (!active) { processing = false; return; }
+      if (!session) {
+        submitted = true;
+        setFailed(true);
+        setMessage("Không tìm thấy phiên xác minh trong liên kết. Hãy quay lại trang đăng ký và gửi liên kết mới.");
+        processing = false;
+        return;
+      }
+
       const { data: { user }, error: userError } = await supabase.auth.getUser();
-      if (!active || userError || !user) return;
+      if (!active) { processing = false; return; }
+      if (userError || !user) {
+        submitted = true;
+        setFailed(true);
+        setMessage("Phiên xác minh không còn hợp lệ. Hãy quay lại trang đăng ký và gửi liên kết mới.");
+        processing = false;
+        return;
+      }
       if (user.email?.toLowerCase() !== APPROVER_EMAIL || !user.email_confirmed_at) {
         submitted = true;
         setFailed(true);
         setMessage("Email xác nhận không khớp email gốc của quán. Hãy quay lại trang đăng ký và gửi liên kết mới.");
         await supabase.auth.signOut({ scope: "local" });
+        processing = false;
         return;
       }
 
@@ -45,6 +90,7 @@ export default function ApprovalCompletion({ email }: { email: string }) {
         setMessage("Không kết nối được máy chủ Admin. Hãy thử lại sau.");
       } finally {
         await supabase.auth.signOut({ scope: "local" });
+        processing = false;
       }
     }
 
