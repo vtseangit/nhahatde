@@ -177,7 +177,7 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
                     <div className="catalog-item-main">
                       <div className="catalog-item-title"><h3>{product.name}</h3><span className={`status-pill ${product.is_active ? "active" : "paused"}`}>{product.is_active ? "Đang bán" : "Đang ẩn"}</span></div>
                       <p>{categoryName}{product.is_combo ? " · Combo" : ""}</p>
-                      <strong>{product.is_combo ? "Combo" : productVariants.filter((variant) => variant.is_active).map((variant) => `${variant.name}: ${formatVnd(Number(variant.price_vnd))}`).join(" · ") || "Chưa có giá"}</strong>
+                      {product.is_combo && <strong>{combosById.get(product.id)?.price_vnd == null ? "Chưa có giá combo" : `Giá combo: ${formatVnd(Number(combosById.get(product.id)?.price_vnd))}`}</strong>}
                     </div>
                     {!product.is_combo && <form action={setProductActive}>
                       <input type="hidden" name="id" value={product.id} />
