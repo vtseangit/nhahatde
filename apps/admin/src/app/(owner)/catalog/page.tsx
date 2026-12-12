@@ -9,6 +9,7 @@ import {
   createVariant,
   saveOptionGroup,
   saveProductOption,
+  saveComboPrice,
   saveVariant,
   setProductActive,
   updateProduct,
@@ -17,7 +18,7 @@ import {
 import ComboEditor from "./combo-editor";
 import ProductImageInput from "./product-image-input";
 import CategoryNameInput from "./category-name-input";
-import { EmptyState, ErrorNotice, PageHeading, Panel, formatVnd } from "../components";
+import { EmptyState, ErrorNotice, PageHeading, Panel } from "../components";
 
 type CatalogSearch = { error?: string; saved?: string; q?: string; category?: string; status?: string };
 
@@ -177,18 +178,28 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
                     <div className="catalog-item-main">
                       <div className="catalog-item-title">
                         <h3>{product.name}</h3>
-                        {!product.is_combo ? <form action={setProductActive} className="catalog-status-form">
+                        <form action={setProductActive} className="catalog-status-form">
                           <input type="hidden" name="id" value={product.id} />
                           <input type="hidden" name="active" value={String(!product.is_active)} />
                           <button className={`status-pill catalog-status-toggle ${product.is_active ? "active" : "paused"}`} aria-label={product.is_active ? `Ẩn ${product.name}` : `Mở bán ${product.name}`}>{product.is_active ? "Đang bán" : "Đang ẩn"}</button>
-                        </form> : <span className={`status-pill ${product.is_active ? "active" : "paused"}`}>{product.is_active ? "Đang bán" : "Đang ẩn"}</span>}
+                        </form>
                       </div>
                       <p>{categoryName}{product.is_combo ? " · Combo" : ""}</p>
-                      {product.is_combo && <strong>{combosById.get(product.id)?.price_vnd == null ? "Chưa có giá combo" : `Giá combo: ${formatVnd(Number(combosById.get(product.id)?.price_vnd))}`}</strong>}
                     </div>
                   </div>
 
-                  {!product.is_combo && productVariants.length > 0 && <div className="catalog-variants">
+                  {product.is_combo ? <div className="catalog-variants">
+                    {(() => {
+                      const combo = combosById.get(product.id);
+                      return combo ? <div className="catalog-variant">
+                        <form action={saveComboPrice} className="catalog-variant-price">
+                          <input type="hidden" name="product" value={product.id} />
+                          <label aria-label="Giá combo"><span className="catalog-variant-name">Giá combo</span><input name="price" type="number" min="0" step="1" defaultValue={combo.price_vnd ?? ""} /></label>
+                          <button className="button tiny secondary">Lưu giá</button>
+                        </form>
+                      </div> : null;
+                    })()}
+                  </div> : productVariants.length > 0 && <div className="catalog-variants">
                     {productVariants.map((variant) => {
                       const availableToday = variant.is_available || Boolean(variant.sold_out_on && variant.sold_out_on < today);
                       const isSoldOutToday = !variant.is_available && variant.sold_out_on === today;
@@ -200,14 +211,6 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
                           <input type="hidden" name="active" value={String(variant.is_active)} />
                           <label aria-label={`Giá bán ${variant.name}`}><span className="catalog-variant-name">{variant.name.trim().toLocaleLowerCase("vi") === "mặc định" ? "" : variant.name}</span><input name="price" type="number" min="0" step="1" defaultValue={variant.price_vnd} /></label>
                           <button className="button tiny secondary">Lưu giá</button>
-                        </form>
-                        <form action={saveVariant} className="catalog-variant-status">
-                          <input type="hidden" name="id" value={variant.id} />
-                          <input type="hidden" name="product" value={product.id} />
-                          <input type="hidden" name="name" value={variant.name} />
-                          <input type="hidden" name="price" value={variant.price_vnd} />
-                          <input type="hidden" name="active" value={String(!variant.is_active)} />
-                          <button className={`status-pill catalog-status-toggle ${variant.is_active ? "active" : "paused"}`} aria-label={variant.is_active ? `Ẩn phiên bản ${variant.name}` : `Bật phiên bản ${variant.name}`}>{variant.is_active ? "Phiên bản đang bán" : "Bật phiên bản"}</button>
                         </form>
                         <form action={updateVariantAvailability}>
                           <input type="hidden" name="id" value={variant.id} />

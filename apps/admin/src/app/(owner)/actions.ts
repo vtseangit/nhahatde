@@ -82,12 +82,34 @@ export async function updateProduct(f:FormData){
  if(imagePath&&existing?.image_path?.startsWith(`product-images/products/${id}/`))await db.storage.from("product-images").remove([existing.image_path.slice("product-images/".length)]);
  revalidatePath("/catalog");revalidatePath("/");redirect("/catalog?saved=updated");
 }
-export async function createVariant(f:FormData){const db=await ownerClient(),product=v(f,"product"),name=v(f,"name"),price=Number(v(f,"price"));if(!product||!name||name.length>80||!Number.isSafeInteger(price)||price<0)done("/catalog","Nhập tên phiên bản và giá VND hợp lệ.");const {data:rows}=await db.from("product_variants").select("sort_order").eq("product_id",product).order("sort_order",{ascending:false}).limit(1);const {error}=await db.from("product_variants").insert({product_id:product,name,price_vnd:price,is_active:false,is_available:true,sort_order:(rows?.[0]?.sort_order??-1)+1});done("/catalog",error?"Không tạo được phiên bản; tên có thể đã tồn tại.":undefined);}
+export async function createVariant(f:FormData){const db=await ownerClient(),product=v(f,"product"),name=v(f,"name"),price=Number(v(f,"price"));if(!product||!name||name.length>80||!Number.isSafeInteger(price)||price<0)done("/catalog","Nhập tên phiên bản và giá VND hợp lệ.");const {data:rows}=await db.from("product_variants").select("sort_order").eq("product_id",product).order("sort_order",{ascending:false}).limit(1);const {error}=await db.from("product_variants").insert({product_id:product,name,price_vnd:price,is_active:true,is_available:true,sort_order:(rows?.[0]?.sort_order??-1)+1});revalidatePath("/catalog");revalidatePath("/");done("/catalog",error?"Không tạo được phiên bản; tên có thể đã tồn tại.":undefined);}
 export async function createOptionGroup(f:FormData){const db=await ownerClient(),product=v(f,"product"),name=v(f,"name"),min=Number(v(f,"min")),max=Number(v(f,"max"));if(!product||!name||!Number.isInteger(min)||!Number.isInteger(max)||min<0||max<1||min>max||max>20)done("/catalog","Kiểm tra tên nhóm và giới hạn lựa chọn (0–20).");const {data:productRow}=await db.from("products").select("is_combo").eq("id",product).maybeSingle();if(!productRow||productRow.is_combo)done("/catalog","Nhóm tùy chọn chỉ gắn cho sản phẩm thường.");const {data:group,error}=await db.from("option_groups").insert({name,min_selections:min,max_selections:max,is_required:min>0,is_active:false}).select("id").single();if(error||!group)done("/catalog","Không tạo được nhóm tùy chọn.");const {error:linkError}=await db.from("product_option_groups").insert({product_id:product,option_group_id:group.id,sort_order:0});if(linkError){await db.from("option_groups").delete().eq("id",group.id);done("/catalog","Không gắn được nhóm vào sản phẩm.");}done("/catalog");}
 export async function addProductOption(f:FormData){const db=await ownerClient(),product=v(f,"product"),group=v(f,"group"),name=v(f,"name"),price=Number(v(f,"price"));if(!name||!Number.isSafeInteger(price)||price<0)done("/catalog","Nhập tên lựa chọn và phụ thu VND hợp lệ.");const {data:link}=await db.from("product_option_groups").select("product_id").eq("product_id",product).eq("option_group_id",group).maybeSingle();if(!link)done("/catalog","Nhóm không thuộc sản phẩm này.");const {error}=await db.from("options").insert({option_group_id:group,name,price_delta_vnd:price,is_active:true});done("/catalog",error?"Không thêm được lựa chọn; có thể tên đã tồn tại.":undefined);}
 export async function saveOptionGroup(f:FormData){const db=await ownerClient(),product=v(f,"product"),id=v(f,"group"),name=v(f,"name"),min=Number(v(f,"min")),max=Number(v(f,"max")),active=v(f,"active")==="true";if(!name||!Number.isInteger(min)||!Number.isInteger(max)||min<0||max<1||min>max||max>20)done("/catalog","Kiểm tra tên nhóm và giới hạn lựa chọn (0–20).");const {data:link}=await db.from("product_option_groups").select("product_id").eq("product_id",product).eq("option_group_id",id).maybeSingle();if(!link)done("/catalog","Nhóm không thuộc sản phẩm này.");if(active){const {count}=await db.from("options").select("id",{count:"exact",head:true}).eq("option_group_id",id).eq("is_active",true);if((count??0)<min)done("/catalog","Thêm đủ lựa chọn hoạt động trước khi bật nhóm.");}const {error}=await db.from("option_groups").update({name,min_selections:min,max_selections:max,is_required:min>0,is_active:active}).eq("id",id);done("/catalog",error?"Không lưu được nhóm tùy chọn.":undefined);}
 export async function saveProductOption(f:FormData){const db=await ownerClient(),id=v(f,"option"),group=v(f,"group"),product=v(f,"product"),name=v(f,"name"),price=Number(v(f,"price")),active=v(f,"active")==="true";if(!name||!Number.isSafeInteger(price)||price<0)done("/catalog","Tên lựa chọn và phụ thu phải hợp lệ.");const {data:link}=await db.from("product_option_groups").select("product_id").eq("product_id",product).eq("option_group_id",group).maybeSingle();if(!link)done("/catalog","Nhóm không thuộc sản phẩm này.");const {error}=await db.from("options").update({name,price_delta_vnd:price,is_active:active}).eq("id",id).eq("option_group_id",group);done("/catalog",error?"Không lưu được lựa chọn.":undefined);}
-export async function setProductActive(f:FormData){const db=await ownerClient(),id=v(f,"id"),active=v(f,"active")==="true";if(active){const {data}=await db.from("product_variants").select("id").eq("product_id",id).eq("is_active",true).limit(1);if(!data?.length)done("/catalog","Bật ít nhất một phiên bản có giá trước khi mở bán sản phẩm.");}const {error}=await db.from("products").update({is_active:active}).eq("id",id);done("/catalog",error?"Không cập nhật được trạng thái sản phẩm.":undefined);}
+export async function setProductActive(f:FormData){
+ const db=await ownerClient(),id=v(f,"id"),active=v(f,"active")==="true";
+ const {data:product,error:productError}=await db.from("products").select("is_combo").eq("id",id).maybeSingle();
+ if(productError||!product)done("/catalog","Không tìm thấy món cần cập nhật.");
+ if(product.is_combo){
+  const [{data:combo},{data:items}]=await Promise.all([
+   db.from("combos").select("price_vnd").eq("product_id",id).maybeSingle(),
+   db.from("combo_items").select("component_variant_id,quantity").eq("combo_product_id",id).order("sort_order"),
+  ]);
+  if(!combo)done("/catalog","Combo chưa có cấu hình giá.");
+  const {error}=await db.rpc("save_combo_configuration",{p_product_id:id,p_price_vnd:combo.price_vnd,p_items:(items??[]).map(item=>({variant_id:item.component_variant_id,quantity:item.quantity})),p_is_active:active});
+  revalidatePath("/catalog");revalidatePath("/");
+  done("/catalog",error?(active?"Chưa thể mở bán combo. Kiểm tra giá và thành phần đang bán.":"Không cập nhật được trạng thái combo."):undefined);
+ }
+ if(active){
+  const {data:variants,error}=await db.from("product_variants").select("id").eq("product_id",id);
+  if(error||!variants?.length)done("/catalog","Thêm phiên bản có giá trước khi mở bán sản phẩm.");
+  const {error:variantsError}=await db.from("product_variants").update({is_active:true}).eq("product_id",id);
+  if(variantsError)done("/catalog","Không thể bật các mức giá của sản phẩm.");
+ }
+ const {error}=await db.from("products").update({is_active:active}).eq("id",id);
+ revalidatePath("/catalog");revalidatePath("/");done("/catalog",error?"Không cập nhật được trạng thái sản phẩm.":undefined);
+}
 export async function saveVariant(f:FormData){const db=await ownerClient(),id=v(f,"id"),product=v(f,"product"),name=v(f,"name"),price=Number(v(f,"price")),active=v(f,"active")==="true";if(!name||name.length>80||!Number.isSafeInteger(price)||price<0)done("/catalog","Tên phiên bản và giá VND phải hợp lệ.");if(!active){const {data:productRow}=await db.from("products").select("is_active").eq("id",product).maybeSingle();const {data:variants}=await db.from("product_variants").select("id").eq("product_id",product).eq("is_active",true);if(productRow?.is_active&&variants?.length===1&&variants[0].id===id){const {error}=await db.from("products").update({is_active:false}).eq("id",product);if(error)done("/catalog","Không thể tạm ẩn sản phẩm trước khi tắt phiên bản cuối.");}}const {error}=await db.from("product_variants").update({name,price_vnd:price,is_active:active}).eq("id",id).eq("product_id",product);done("/catalog",error?"Không cập nhật được phiên bản giá.":undefined);}
 export async function updateVariantAvailability(f:FormData){const db=await ownerClient(),id=v(f,"id"),product=v(f,"product"),available=v(f,"available")==="true";if(!id||!product)done("/catalog","Thiếu phiên bản sản phẩm.");const {error}=await db.from("product_variants").update({is_available:available,sold_out_on:available?null:new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Ho_Chi_Minh"}).format(new Date())}).eq("id",id).eq("product_id",product);done("/catalog",error?"Không cập nhật được trạng thái còn bán.":undefined);}
 export async function createIngredient(f:FormData){const db=await ownerClient(),name=v(f,"name"),unit=v(f,"unit");if(!name||!unit)done("/inventory","Tên nguyên liệu và đơn vị cơ sở là bắt buộc.");const {error}=await db.from("ingredients").insert({name,base_unit:unit,is_active:true});done("/inventory",error?"Không tạo được nguyên liệu. Kiểm tra trùng tên và schema.":undefined);}
@@ -107,12 +129,23 @@ export async function createComboDraft(f:FormData){
  revalidatePath("/catalog");done("/catalog",error?"Không tạo được combo nháp. Kiểm tra tên, slug và migration.":undefined);
 }
 export async function saveComboConfiguration(f:FormData){
- const db=await ownerClient(),product=v(f,"product"),rawPrice=v(f,"price"),active=v(f,"active")==="on";
+ const db=await ownerClient(),product=v(f,"product"),rawPrice=v(f,"price"),active=["on","true"].includes(v(f,"active"));
  let items:unknown;try{items=JSON.parse(v(f,"items"));}catch{done("/catalog","Danh sách thành phần combo không hợp lệ.");}
  const price=rawPrice===""?null:Number(rawPrice);
  if(!product||(price!==null&&(!Number.isSafeInteger(price)||price<0))||!Array.isArray(items)||items.length>30||items.some((item)=>!item||typeof item.variant_id!=="string"||!Number.isInteger(item.quantity)||item.quantity<1||item.quantity>20)||new Set(items.map((item)=>item.variant_id)).size!==items.length)done("/catalog","Kiểm tra giá và thành phần combo; mỗi phiên bản chỉ được khai báo một lần.");
  const {error}=await db.rpc("save_combo_configuration",{p_product_id:product,p_price_vnd:price,p_items:items,p_is_active:active});
- revalidatePath("/catalog");revalidatePath("/");done("/catalog",error?(active?"Chưa thể bật combo. Cần giá đã xác nhận, thành phần và recipe hợp lệ.":"Không lưu được cấu hình combo."):undefined);
+ revalidatePath("/catalog");revalidatePath("/");done("/catalog",error?(active?"Chưa thể mở bán combo. Kiểm tra giá và các thành phần đang bán.":"Không lưu được cấu hình combo."):undefined);
+}
+export async function saveComboPrice(f:FormData){
+ const db=await ownerClient(),product=v(f,"product"),rawPrice=v(f,"price"),price=rawPrice===""?null:Number(rawPrice);
+ if(!product||(price!==null&&(!Number.isSafeInteger(price)||price<0)))done("/catalog","Nhập giá combo VND hợp lệ.");
+ const [{data:combo},{data:items}]=await Promise.all([
+  db.from("combos").select("is_active").eq("product_id",product).maybeSingle(),
+  db.from("combo_items").select("component_variant_id,quantity").eq("combo_product_id",product).order("sort_order"),
+ ]);
+ if(!combo)done("/catalog","Không tìm thấy cấu hình combo.");
+ const {error}=await db.rpc("save_combo_configuration",{p_product_id:product,p_price_vnd:price,p_items:(items??[]).map(item=>({variant_id:item.component_variant_id,quantity:item.quantity})),p_is_active:combo.is_active});
+ revalidatePath("/catalog");revalidatePath("/");done("/catalog",error?(combo.is_active?"Không lưu được giá: combo đang bán cần giá dương và thành phần hợp lệ.":"Không lưu được giá combo."):undefined);
 }
 export async function saveLowStockThreshold(f:FormData){
  const db=await ownerClient(),id=v(f,"ingredient"),raw=v(f,"threshold");
