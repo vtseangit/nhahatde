@@ -12,13 +12,36 @@ export default function SetPasswordPage() {
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [linkMessage, setLinkMessage] = useState("Liên kết chưa được xác minh hoặc đã hết hạn. Hãy yêu cầu một liên kết đặt lại mật khẩu mới.");
 
   useEffect(() => {
     let active = true;
-    void supabase.auth.getSession().then(({ data }) => { if (active) setReady(Boolean(data.session)); });
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       if (active) setReady(Boolean(session));
     });
+
+    void (async () => {
+      // Some Supabase email templates/flow settings return a PKCE `code` query
+      // parameter instead of an implicit access token in the URL fragment.
+      const url = new URL(window.location.href);
+      const code = url.searchParams.get("code");
+      if (code) {
+        const pkceClient = createSupabaseBrowserClient({ flowType: "pkce", isSingleton: false });
+        const { error: exchangeError } = await pkceClient.auth.exchangeCodeForSession(code);
+        if (exchangeError && active) {
+          setLinkMessage("Liên kết đã hết hạn hoặc không còn hợp lệ. Hãy gửi yêu cầu đặt lại mật khẩu mới.");
+        }
+        url.searchParams.delete("code");
+        window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
+      }
+
+      const { data, error: sessionError } = await supabase.auth.getSession();
+      if (active) {
+        setReady(Boolean(data.session));
+        if (sessionError) setLinkMessage("Không xác minh được liên kết. Hãy gửi yêu cầu đặt lại mật khẩu mới.");
+      }
+    })();
+
     return () => { active = false; listener.subscription.unsubscribe(); };
   }, []);
 
@@ -47,6 +70,6 @@ export default function SetPasswordPage() {
       <label>Nhập lại mật khẩu<input name="confirmation" type="password" autoComplete="new-password" minLength={10} required /></label>
       {error && <p className="notice error" role="alert">{error}</p>}
       <button className="button primary full" disabled={busy}>{busy ? "Đang lưu…" : "Lưu mật khẩu"}</button>
-    </form> : <div><p className="notice warning">Mở liên kết mời trong email hoặc yêu cầu gửi lại lời mời nếu liên kết đã hết hạn.</p><a className="button primary full login-button-link" href="/login">Về trang đăng nhập</a></div>}
+    </form> : <div><p className="notice warning">{linkMessage}</p><a className="button primary full login-button-link" href="/reset-password">Gửi liên kết đặt lại mật khẩu</a><p className="login-link"><a href="/login">Về trang đăng nhập</a></p></div>}
   </section></main>;
 }
