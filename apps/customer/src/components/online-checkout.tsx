@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createSupabaseBrowserClient } from "@nha-hat-de/shared/supabase/client";
 import type { CartLine } from "@/lib/cart";
 import type { PublicCatalog } from "@/lib/catalog";
@@ -68,6 +68,31 @@ export default function OnlineCheckout({
     const [fulfillment, setFulfillment] = useState<"pickup" | "dine_in">(
         tableQr ? "dine_in" : "pickup",
     );
+    const [tables, setTables] = useState<{ id: string; name: string }[]>([]);
+    const [tableId, setTableId] = useState("");
+    const [tablesLoading, setTablesLoading] = useState(true);
+    const [tablesError, setTablesError] = useState("");
+
+    useEffect(() => {
+        let active = true;
+        void createSupabaseBrowserClient()
+            .from("storefront_tables")
+            .select("id,name")
+            .order("name")
+            .then(({ data, error: loadError }) => {
+                if (!active) return;
+                if (loadError) {
+                    setTablesError("Chưa tải được danh sách bàn.");
+                    setTables([]);
+                } else {
+                    const available = (data ?? []) as { id: string; name: string }[];
+                    setTables(available);
+                    setTablesError("");
+                }
+                setTablesLoading(false);
+            });
+        return () => { active = false; };
+    }, []);
 
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
@@ -76,6 +101,15 @@ export default function OnlineCheckout({
         event.preventDefault();
         if (!catalog || unavailable) return;
         const data = new FormData(event.currentTarget);
+        const guestName = String(data.get("guest_name") ?? "").trim();
+        if (!guestName) {
+            setError("Vui lòng nhập tên khách.");
+            return;
+        }
+        if (fulfillment === "dine_in" && !tableId) {
+            setError("Vui lòng chọn bàn.");
+            return;
+        }
         setBusy(true);
         setError("");
         try {
@@ -105,7 +139,7 @@ export default function OnlineCheckout({
                 data.get("note"),
                 paymentMethod,
                 fulfillment,
-                tableQr?.token,
+                fulfillment === "dine_in" ? tableId : null,
             ]);
             const idempotencyKey =
                 idempotency.current?.signature === requestSignature
@@ -121,11 +155,8 @@ export default function OnlineCheckout({
                 {
                     p_items: items,
                     p_fulfillment: fulfillment,
-                    p_guest_name: String(data.get("guest_name") ?? ""),
-                    p_guest_phone:
-                        fulfillment === "pickup"
-                            ? String(data.get("guest_phone") ?? "").trim()
-                            : "",
+                    p_guest_name: guestName,
+                    p_guest_phone: String(data.get("guest_phone") ?? "").trim() || null,
                     p_guest_email:
                         String(data.get("guest_email") ?? "") || null,
                     p_payment_method: paymentMethod,
@@ -135,21 +166,18 @@ export default function OnlineCheckout({
                         paymentMethod === "bank_transfer"
                             ? bankTransfer?.configVersion
                             : null,
-                    p_table_qr_token:
-                        fulfillment === "dine_in" ? tableQr?.token : null,
+                    p_table_id: fulfillment === "dine_in" ? tableId || null : null,
                 },
             );
-            // During the Production schema rollout, the older RPC accepts an
-            // optional p_table_id instead of the new QR token argument. Keep
-            // pickup orders working on that schema; dine-in still requires
-            // the QR-secured migration and must fail closed.
+            // During rollout, newer QR-backed deployments use the QR-token
+            // argument while this checkout sends the table-id argument.
             if (rpcError && fulfillment === "pickup" && rpcError.code === "PGRST202") {
                 ({ data: result, error: rpcError } = await supabase.rpc(
                     "place_online_order",
                     {
                         p_items: items,
                         p_fulfillment: fulfillment,
-                        p_guest_name: String(data.get("guest_name") ?? ""),
+                        p_guest_name: guestName,
                         p_guest_phone: String(data.get("guest_phone") ?? "").trim(),
                         p_guest_email: String(data.get("guest_email") ?? "") || null,
                         p_payment_method: paymentMethod,
@@ -159,7 +187,7 @@ export default function OnlineCheckout({
                             paymentMethod === "bank_transfer"
                                 ? bankTransfer?.configVersion
                                 : null,
-                        p_table_id: null,
+                        p_table_qr_token: null,
                     },
                 ));
             }
@@ -297,13 +325,14 @@ export default function OnlineCheckout({
                 </section>
             ) : (
                 <form className="checkout-form" onSubmit={submit}>
-                    <strong>Thông tin nhận món</strong>
+                    <strong>Thông tin đặt món</strong>
                     <label>
-                        Họ tên (tùy chọn)
+                        Họ tên (bắt buộc)
                         <input
                             name="guest_name"
                             maxLength={120}
                             autoComplete="name"
+                            required
                         />
                     </label>
 
@@ -320,8 +349,26 @@ export default function OnlineCheckout({
                         </label>
                     ) : (
                         <div className="checkout-table-info">
-                            <strong>Số bàn</strong>
-                            <p>{tableQr?.name ?? "Chưa xác định bàn"}</p>
+                            <label htmlFor="dine-in-table">Chọn bàn</label>
+                            <select
+                                id="dine-in-table"
+                                name="table_id"
+                                required
+                                value={tableId}
+                                onChange={(event) => setTableId(event.target.value)}
+                                disabled={tablesLoading || tables.length === 0}
+                            >
+                                <option value="">
+                                    {tablesLoading ? "Đang tải bàn…" : "Chọn bàn"}
+                                </option>
+                                {tables.map((table) => (
+                                    <option key={table.id} value={table.id}>{table.name}</option>
+                                ))}
+                            </select>
+                            {tablesError && <small>{tablesError}</small>}
+                            {!tablesLoading && !tablesError && tables.length === 0 && (
+                                <small>Quán chưa có bàn đang trống. Vui lòng thử lại sau.</small>
+                            )}
                         </div>
                     )}
 
@@ -336,7 +383,7 @@ export default function OnlineCheckout({
                     </label>
 
                     <label>
-                        Hình thức nhận món
+                        Hình thức phục vụ
                         <select
                             value={fulfillment}
                             onChange={(event) =>
@@ -346,25 +393,10 @@ export default function OnlineCheckout({
                             }
                         >
                             <option value="pickup">Mang đi</option>
-                            {tableQr && (
-                                <option value="dine_in">
-                                    Dùng tại quán · {tableQr.name}
-                                </option>
-                            )}
+                            <option value="dine_in">Ăn tại quán</option>
                         </select>
                     </label>
 
-                    {tableQr && fulfillment === "dine_in" && (
-                        <p className="muted">
-                            Bàn được nhận diện từ QR đã xác thực:{" "}
-                            <b>{tableQr.name}</b>.
-                        </p>
-                    )}
-                    {!tableQr && (
-                        <small>
-                            Dùng tại quán chỉ khả dụng khi quét QR bàn hợp lệ.
-                        </small>
-                    )}
                     <label>
                         Thanh toán
                         <select
