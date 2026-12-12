@@ -168,7 +168,20 @@ export async function loadPublicCatalog(): Promise<PublicCatalog> {
       : Promise.resolve({ data: [] as ComboItemRow[], error: null }),
   ]);
 
-  if (variantResult.error) throwCatalogError(variantResult.error);
+  // Production may still be on the earlier schema while the rolling release
+  // is being applied. In that schema, active variants are the sellability
+  // switch; retry without the newer availability column until migration 011.
+  const compatibleVariantResult = variantResult.error && standardProductIds.length
+    ? await supabase
+        .from("product_variants")
+        .select("id,product_id,name,price_vnd,sort_order")
+        .in("product_id", standardProductIds)
+        .eq("is_active", true)
+        .order("sort_order")
+        .returns<Omit<VariantRow, "is_available">[]>()
+    : variantResult;
+
+  if (compatibleVariantResult.error) throwCatalogError(compatibleVariantResult.error);
   if (linkResult.error) throwCatalogError(linkResult.error);
   if (comboResult.error) throwCatalogError(comboResult.error);
   if (comboItemResult.error) throwCatalogError(comboItemResult.error);
@@ -200,14 +213,14 @@ export async function loadPublicCatalog(): Promise<PublicCatalog> {
   if (optionResult.error) throwCatalogError(optionResult.error);
 
   const variantsByProduct = new Map<string, CatalogVariant[]>();
-  for (const variant of variantResult.data ?? []) {
+  for (const variant of compatibleVariantResult.data ?? []) {
     const list = variantsByProduct.get(variant.product_id) ?? [];
     list.push({
       id: variant.id,
       name: variant.name,
       priceVnd: Number(variant.price_vnd),
       sortOrder: variant.sort_order,
-      isAvailable: variant.is_available,
+      isAvailable: "is_available" in variant ? variant.is_available : true,
     });
     variantsByProduct.set(variant.product_id, list);
   }
