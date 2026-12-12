@@ -22,7 +22,7 @@ export default function OrderStatusControl({ orderId, initialOrderStatus }: {
 }) {
   const router = useRouter();
   const [orderStatus, setOrderStatus] = useState(initialOrderStatus);
-  const [target, setTarget] = useState("ready");
+  const [target, setTarget] = useState(initialOrderStatus === "ready" ? "completed" : "ready");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
