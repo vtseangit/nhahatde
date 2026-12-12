@@ -1,17 +1,19 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createSupabaseBrowserClient } from "@nha-hat-de/shared/supabase/client";
 
 export default function SetPasswordPage() {
   const router = useRouter();
+  // Invite links can be opened from a different device than the one that requested
+  // the invitation, so use the URL-fragment session instead of a local PKCE verifier.
+  const supabase = useMemo(() => createSupabaseBrowserClient({ flowType: "implicit", isSingleton: false }), []);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    const supabase = createSupabaseBrowserClient();
     let active = true;
     void supabase.auth.getSession().then(({ data }) => { if (active) setReady(Boolean(data.session)); });
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
@@ -27,7 +29,7 @@ export default function SetPasswordPage() {
     if (password !== confirmation) { setError("Hai mật khẩu chưa trùng khớp."); return; }
     setBusy(true); setError("");
     try {
-      const { error: updateError } = await createSupabaseBrowserClient().auth.updateUser({ password });
+      const { error: updateError } = await supabase.auth.updateUser({ password });
       if (updateError) { setError("Liên kết có thể đã hết hạn. Hãy yêu cầu gửi lại lời mời."); return; }
       router.replace("/dashboard");
       router.refresh();
