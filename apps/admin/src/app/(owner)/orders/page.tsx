@@ -27,14 +27,16 @@ function resolvePreset(period: string) {
   return null;
 }
 
-function ordersHref(values: { view: string; status?: string; period?: string; from?: string; to?: string; page?: number }) {
+function ordersHref(values: { view: string; status?: string; period?: string; from?: string; to?: string; place?: string; payment?: string; page?: number }) {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(values)) if (value !== undefined && value !== "") params.set(key, String(value));
   return `/orders?${params.toString()}`;
 }
 
-export default async function OrdersPage({ searchParams }: { searchParams: Promise<{ error?: string; status?: string; from?: string; to?: string; period?: string; page?: string; view?: string; focus?: string; pulse?: string }> }) {
-  const { error, status, from: rawFrom, to: rawTo, period = "custom", page: rawPage, view = "active", focus, pulse = "" } = await searchParams;
+export default async function OrdersPage({ searchParams }: { searchParams: Promise<{ error?: string; status?: string; from?: string; to?: string; period?: string; page?: string; view?: string; focus?: string; pulse?: string; place?: string; payment?: string }> }) {
+  const { error, status, from: rawFrom, to: rawTo, period = "custom", page: rawPage, view = "active", focus, pulse = "", place: rawPlace = "all", payment: rawPayment = "all" } = await searchParams;
+  const place = ["all", "table_1", "table_2", "table_3", "table_4", "takeaway"].includes(rawPlace) ? rawPlace : "all";
+  const payment = ["all", "unpaid", "paid"].includes(rawPayment) ? rawPayment : "all";
   const preset = resolvePreset(period);
   const from = preset?.from ?? rawFrom ?? "", to = preset?.to ?? rawTo ?? "";
   const pageSize=100, page=Math.max(0,Math.min(10000,Number.isInteger(Number(rawPage))?Number(rawPage):0));
@@ -47,26 +49,47 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   if(from&&/^\d{4}-\d{2}-\d{2}$/.test(from))orderQuery=orderQuery.gte("created_at",`${from}T00:00:00+07:00`);
   if(to&&/^\d{4}-\d{2}-\d{2}$/.test(to)){const inclusiveEnd=new Date(`${to}T00:00:00+07:00`);if(Number.isFinite(inclusiveEnd.getTime())){inclusiveEnd.setUTCDate(inclusiveEnd.getUTCDate()+1);orderQuery=orderQuery.lt("created_at",inclusiveEnd.toISOString());}}
   const { data: allOrders, error: dbError } = await orderQuery.range(0,999);
-  const archivedRows = (allOrders ?? []).filter((order) => {
+  const allSessionIds = [...new Set((allOrders ?? []).map((order) => order.table_session_id).filter(Boolean))];
+  const allTableLinksResult = allSessionIds.length
+    ? await db.from("table_session_tables").select("session_id,dining_tables(name)").in("session_id", allSessionIds).is("unlinked_at", null)
+    : { data: [], error: null };
+  const allTablesBySession = new Map<string, string[]>();
+  for (const link of (allTableLinksResult.data ?? []) as TableLinkRow[]) {
+    const relation = link.dining_tables;
+    const table = Array.isArray(relation) ? relation[0] : relation;
+    if (!table?.name) continue;
+    const names = allTablesBySession.get(link.session_id) ?? [];
+    names.push(table.name);
+    allTablesBySession.set(link.session_id, names);
+  }
+  const filteredOrders = (allOrders ?? []).filter((order) => {
+    if (place === "takeaway" && order.fulfillment !== "pickup") return false;
+    if (place.startsWith("table_")) {
+      const number = place.slice("table_".length);
+      const tableName = `Bàn ${number}`;
+      if (order.fulfillment !== "dine_in" || !order.table_session_id || !(allTablesBySession.get(order.table_session_id) ?? []).includes(tableName)) return false;
+    }
+    const paymentStatus = order.payments?.[0]?.status;
+    if (payment === "paid" && paymentStatus !== "captured") return false;
+    if (payment === "unpaid" && paymentStatus === "captured") return false;
+    return true;
+  });
+  const archivedRows = filteredOrders.filter((order) => {
     const paymentStatus = order.payments?.[0]?.status;
     return (order.status === "completed" && paymentStatus === "captured") ||
       (order.status === "cancelled" && ["cancelled", "refunded"].includes(paymentStatus ?? ""));
   });
-  const activeRows = (allOrders ?? []).filter((order) => !archivedRows.some((archived) => archived.id === order.id));
+  const archivedIds = new Set(archivedRows.map((order) => order.id));
+  const activeRows = filteredOrders.filter((order) => !archivedIds.has(order.id));
   const selectedRows = view === "archive" ? archivedRows : activeRows;
   const orders = selectedRows.slice(page*pageSize,page*pageSize+pageSize);
   const ids = orders?.map((order) => order.id) ?? [];
-  const sessionIds = [...new Set(orders?.map((order) => order.table_session_id).filter(Boolean) ?? [])];
-  const [itemsResult, eventsResult, tableLinksResult] = ids.length
+  const [itemsResult, eventsResult] = ids.length
     ? await Promise.all([
         db.from("order_items").select("order_id,item_snapshot,quantity,unit_price_vnd,selected_options").in("order_id", ids),
         db.from("order_status_events").select("order_id,from_status,to_status,note,created_at").in("order_id", ids).order("created_at", { ascending: true }),
-        sessionIds.length
-          ? db.from("table_session_tables").select("session_id,dining_tables(name)").in("session_id", sessionIds).is("unlinked_at", null)
-          : Promise.resolve({ data: [], error: null }),
       ])
     : [
-        { data: [], error: null },
         { data: [], error: null },
         { data: [], error: null },
       ];
@@ -83,27 +106,19 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
     rows.push(event);
     eventsByOrder.set(event.order_id, rows);
   }
-  const tablesBySession = new Map<string, string[]>();
-  for (const link of (tableLinksResult.data ?? []) as TableLinkRow[]) {
-    const relation = link.dining_tables;
-    const table = Array.isArray(relation) ? relation[0] : relation;
-    if (!table?.name) continue;
-    const names = tablesBySession.get(link.session_id) ?? [];
-    names.push(table.name);
-    tablesBySession.set(link.session_id, names);
-  }
+  const tablesBySession = allTablesBySession;
 
   return <>
     <PageHeading eyebrow="VẬN HÀNH" title="Đơn hàng" description="Xem chi tiết món, xử lý đơn và xác nhận thanh toán sau khi đã nhận tiền." />
     <ErrorNotice message={error} />
     <OrdersAutoRefresh />
-    {itemsResult.error || eventsResult.error || tableLinksResult.error ? <p className="notice warning">Một phần chi tiết đơn hoặc lịch sử chưa tải được. Hãy kiểm tra quyền và quan hệ database.</p> : null}
+    {itemsResult.error || eventsResult.error || allTableLinksResult.error ? <p className="notice warning">Một phần chi tiết đơn hoặc lịch sử chưa tải được. Hãy kiểm tra quyền và quan hệ database.</p> : null}
     <Panel title={view === "archive" ? "Đơn cũ" : "Đơn cần xử lý"} detail="Đơn chưa hoàn tất hoặc còn khoản chưa xác nhận sẽ ở đây. Đơn hoàn thành và đã thu được chuyển sang mục đơn cũ.">
       <div className="order-view-tabs">
-        <a className={view !== "archive" ? "active" : ""} href={ordersHref({ view: "active", status, period, from: rawFrom, to: rawTo, page: 0 })}>Cần xử lý <b>{activeRows.length}</b></a>
-        <a className={view === "archive" ? "active" : ""} href={ordersHref({ view: "archive", status, period, from: rawFrom, to: rawTo, page: 0 })}>Đơn cũ hơn <b>{archivedRows.length}</b></a>
+        <a className={view !== "archive" ? "active" : ""} href={ordersHref({ view: "active", status, period, from: rawFrom, to: rawTo, place, payment, page: 0 })}>Cần xử lý <b>{activeRows.length}</b></a>
+        <a className={view === "archive" ? "active" : ""} href={ordersHref({ view: "archive", status, period, from: rawFrom, to: rawTo, place, payment, page: 0 })}>Đơn cũ hơn <b>{archivedRows.length}</b></a>
       </div>
-      <OrdersFilters status={status??""} period={period} from={from} to={to} view={view === "archive" ? "archive" : "active"} />
+      <OrdersFilters key={[status ?? "", period, from, to, place, payment].join(":")} status={status??""} period={period} from={from} to={to} view={view === "archive" ? "archive" : "active"} place={place} payment={payment} />
       {dbError ? <p className="notice error">Không tải được đơn. Kiểm tra migration và quyền Owner.</p> : !orders.length ? <EmptyState title={view === "archive" ? "Chưa có đơn cũ" : "Không có đơn cần xử lý"} detail={view === "archive" ? "Đơn hoàn tất và đã thu sẽ được lưu tại đây." : "Đơn mới hoặc còn việc cần làm sẽ xuất hiện tại đây."} /> : <div className="table-scroll"><table>
         <thead><tr><th>Đơn / món</th><th>Khách</th><th>Phục vụ</th><th>Trạng thái</th><th>Thanh toán</th><th>Tổng</th><th>Ngày tạo</th><th>Thao tác</th></tr></thead>
         <tbody>{orders.map((order) => {
@@ -141,7 +156,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
           </tr>;
         })}</tbody>
       </table></div>}
-      {selectedRows.length > pageSize ? <div className="inline-form"><a className="button secondary tiny" aria-disabled={page===0} href={ordersHref({ view, status, period, from: rawFrom, to: rawTo, page: Math.max(0,page-1) })}>Trang mới hơn</a><span>Trang {page+1} · {orders.length}/{selectedRows.length} đơn</span><a className="button secondary tiny" aria-disabled={(page+1)*pageSize>=selectedRows.length} href={ordersHref({ view, status, period, from: rawFrom, to: rawTo, page: page+1 })}>Trang cũ hơn</a></div> : null}
+      {selectedRows.length > pageSize ? <div className="inline-form"><a className="button secondary tiny" aria-disabled={page===0} href={ordersHref({ view, status, period, from: rawFrom, to: rawTo, place, payment, page: Math.max(0,page-1) })}>Trang mới hơn</a><span>Trang {page+1} · {orders.length}/{selectedRows.length} đơn</span><a className="button secondary tiny" aria-disabled={(page+1)*pageSize>=selectedRows.length} href={ordersHref({ view, status, period, from: rawFrom, to: rawTo, place, payment, page: page+1 })}>Trang cũ hơn</a></div> : null}
     </Panel>
   </>;
 }
