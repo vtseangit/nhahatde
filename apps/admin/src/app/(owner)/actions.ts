@@ -4,10 +4,10 @@ import { revalidatePath } from "next/cache";
 import { getStoreOwnerAccess, ownerAccessRedirectPath } from "@nha-hat-de/shared/supabase/auth";
 import { createSupabaseServerClient } from "@nha-hat-de/shared/supabase/server";
 import sharp from "sharp";
+import { slugFromName } from "@/lib/catalog-slug";
 import { decodeVietQrImage } from "@/lib/vietqr";
 async function ownerClient(){const a=await getStoreOwnerAccess();if(a.status!=="owner")redirect(ownerAccessRedirectPath(a));return createSupabaseServerClient();}
 function v(f:FormData,k:string){return String(f.get(k)??"").trim();}
-function slugFromName(name:string){return name.toLocaleLowerCase("vi").replace(/đ/g,"d").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");}
 function done(path:string,error?:string):never{revalidatePath(path);redirect(error?`${path}?error=${encodeURIComponent(error)}`:path);}
 export async function logout(){const db=await ownerClient();await db.auth.signOut();redirect("/login");}
 export async function transitionOrder(f:FormData){const db=await ownerClient(),s=v(f,"status"),note=v(f,"note");if(!["accepted","preparing","ready","completed","cancelled"].includes(s))done("/orders","Trạng thái không hợp lệ");if(s==="cancelled"&&note.length<5)done("/orders","Nhập lý do hủy đơn (ít nhất 5 ký tự) để lưu lịch sử.");const {error}=await db.rpc("transition_order",{p_order_id:v(f,"id"),p_to:s,p_note:note||null});done("/orders",error?"Backend từ chối chuyển trạng thái. Kiểm tra state machine và schema.":undefined);}
@@ -37,7 +37,7 @@ export async function saveBankTransferSettings(f:FormData){
  if(error){await db.storage.from("payment-qr").remove([path]);done("/settings","Không lưu được tài khoản và QR. Kiểm tra migration/RLS.");}
  revalidatePath("/settings");revalidatePath("/");redirect("/settings?saved=1");
 }
-export async function createCategory(f:FormData){const db=await ownerClient(),name=v(f,"name"),slug=v(f,"slug");if(!name||!slug)done("/catalog","Tên và slug danh mục là bắt buộc");const {error}=await db.from("categories").insert({name,slug,is_active:true});done("/catalog",error?"Không tạo được danh mục. Kiểm tra dữ liệu trùng hoặc schema.":undefined);}
+export async function createCategory(f:FormData){const db=await ownerClient(),name=v(f,"name"),slug=slugFromName(name);if(!name||name.length>80||!slug)done("/catalog","Nhập tên danh mục gồm chữ hoặc số để tự tạo slug.");const {error}=await db.from("categories").insert({name,slug,is_active:true});done("/catalog",error?"Không tạo được danh mục. Tên danh mục có thể đã được dùng.":undefined);}
 const productImageTypes=new Set(["image/jpeg","image/png","image/webp"]);
 async function prepareProductImage(value:FormDataEntryValue|null){
  if(!(value instanceof File)||value.size===0)return null;

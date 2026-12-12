@@ -16,6 +16,7 @@ import {
 } from "../actions";
 import ComboEditor from "./combo-editor";
 import ProductImageInput from "./product-image-input";
+import CategoryNameInput from "./category-name-input";
 import { EmptyState, ErrorNotice, PageHeading, Panel, formatVnd } from "../components";
 
 type CatalogSearch = { error?: string; saved?: string; q?: string; category?: string; status?: string };
@@ -132,8 +133,7 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
         <details className="panel catalog-utility">
           <summary><span><b>Danh mục</b><small>{categories?.length ?? 0} danh mục · thêm hoặc xem danh sách</small></span><span className="catalog-chevron">⌄</span></summary>
           <form action={createCategory} className="form-row">
-            <label>Tên danh mục<input name="name" maxLength={80} placeholder="Ví dụ: Đồ uống" required /></label>
-            <label>Slug<input name="slug" pattern="[a-z0-9-]+" placeholder="do-uong" required /></label>
+            <CategoryNameInput />
             <button className="button secondary">Thêm</button>
           </form>
           {categoryError ? <p className="notice error">Không tải được danh mục.</p> : <div className="catalog-category-list">{categories?.map((category) => <span key={category.id}>{category.name}<small>{category.is_active ? "Đang hiện" : "Đang ẩn"}</small></span>)}</div>}
