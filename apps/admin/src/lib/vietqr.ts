@@ -36,18 +36,17 @@ export function validateVietQr(payload: string, expected: VietQrAccount): void {
   if (fields.has("54")) throw new Error("Hãy tải QR chuyển khoản không khóa số tiền để dùng cho nhiều đơn hàng.");
 }
 
-export async function decodeVietQrImage(bytes: Buffer, expected: VietQrAccount, contentType?: string): Promise<string> {
+export async function decodeVietQrImage(bytes: Buffer, expected: VietQrAccount): Promise<string> {
   if (!bytes.length || bytes.length > 2 * 1024 * 1024) throw new Error("Ảnh QR tối đa 2 MB.");
   const image = sharp(bytes, { limitInputPixels: 20_000_000, failOn: "error" }), metadata = await image.metadata();
   if (!metadata.format || !["png", "jpeg", "webp"].includes(metadata.format) || !metadata.width || !metadata.height) throw new Error("Chỉ nhận ảnh PNG, JPEG hoặc WebP hợp lệ.");
-  const actualType=metadata.format==="jpeg"?"image/jpeg":`image/${metadata.format}`;
-  if(contentType&&contentType!==actualType)throw new Error("Định dạng ảnh không khớp kiểu tệp được gửi lên.");
   if (metadata.width > 6000 || metadata.height > 6000) throw new Error("Kích thước ảnh quá lớn.");
-  const { data, info } = await image.rotate().resize({ width: 1200, height: 1200, fit: "inside", withoutEnlargement: true }).flatten({ background: "white" }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-  const rgba = new Uint8Array(data), rgb = new Uint8ClampedArray(info.width * info.height * 3);
-  for (let src = 0, dst = 0; src < rgba.length; src += 4) { rgb[dst++] = rgba[src]!; rgb[dst++] = rgba[src + 1]!; rgb[dst++] = rgba[src + 2]!; }
+  const { data, info } = await image.rotate().resize({ width: 1200, height: 1200, fit: "inside", withoutEnlargement: true }).flatten({ background: "white" }).greyscale().raw().toBuffer({ resolveWithObject: true });
+  // RGBLuminanceSource takes one luminance byte per pixel for Uint8ClampedArray.
+  // Passing packed RGB bytes here makes ZXing read the wrong pixel matrix.
+  const luminance = new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength);
   let payload: string;
-  try { payload = new QRCodeReader().decode(new BinaryBitmap(new HybridBinarizer(new RGBLuminanceSource(rgb, info.width, info.height)))).getText(); }
+  try { payload = new QRCodeReader().decode(new BinaryBitmap(new HybridBinarizer(new RGBLuminanceSource(luminance, info.width, info.height)))).getText(); }
   catch { throw new Error("Không tìm thấy hoặc không đọc được mã QR trong ảnh."); }
   validateVietQr(payload, expected); return payload;
 }

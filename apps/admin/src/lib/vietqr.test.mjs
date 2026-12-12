@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import sharp from "sharp";
+import { BarcodeFormat, MultiFormatWriter } from "@zxing/library";
 import { crc16Ccitt, decodeVietQrImage, validateVietQr } from "./vietqr.ts";
 
 const tlv=(tag,value)=>tag+String(value.length).padStart(2,"0")+value;
@@ -27,6 +28,18 @@ test("rejects non-transfer or dynamic amount payloads",()=>{
 });
 test("rejects an image without a QR code",async()=>{
  const blank=await sharp({create:{width:96,height:96,channels:3,background:"white"}}).png().toBuffer();
- await assert.rejects(()=>decodeVietQrImage(blank,{bankBin:"970436",accountNumber:"123456789"},"image/jpeg"),/không khớp kiểu/);
  await assert.rejects(()=>decodeVietQrImage(blank,{bankBin:"970436",accountNumber:"123456789"}),/Không tìm thấy hoặc không đọc được mã QR/);
+});
+test("decodes grayscale QR pixels from PNG and JPEG images",async()=>{
+ const expected={bankBin:"970436",accountNumber:"123456789"};
+ const matrix=new MultiFormatWriter().encode(validPayload(expected.bankBin,expected.accountNumber),BarcodeFormat.QR_CODE,420,420,new Map());
+ const pixels=Buffer.alloc(matrix.getWidth()*matrix.getHeight()*3);
+ for(let y=0;y<matrix.getHeight();y++)for(let x=0;x<matrix.getWidth();x++){
+  const value=matrix.get(x,y)?0:255,offset=(y*matrix.getWidth()+x)*3;
+  pixels[offset]=value;pixels[offset+1]=value;pixels[offset+2]=value;
+ }
+ const png=await sharp(pixels,{raw:{width:matrix.getWidth(),height:matrix.getHeight(),channels:3}}).png().toBuffer();
+ const jpeg=await sharp(png).jpeg({quality:95}).toBuffer();
+ await assert.doesNotReject(()=>decodeVietQrImage(png,expected));
+ await assert.doesNotReject(()=>decodeVietQrImage(jpeg,expected));
 });

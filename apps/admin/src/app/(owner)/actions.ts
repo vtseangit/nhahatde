@@ -54,9 +54,12 @@ export async function saveBankTransferSettings(f:FormData){
  const db=await ownerClient(),bankName=v(f,"bank_name"),bankBin=v(f,"bank_bin"),accountNumber=v(f,"account_number"),accountHolder=v(f,"account_holder"),file=f.get("qr_image");
  if(bankName.length<2||bankName.length>100||!/^[0-9]{6}$/.test(bankBin)||!/^[0-9]{1,32}$/.test(accountNumber)||accountHolder.length<2||accountHolder.length>100)done("/settings","Kiểm tra tên ngân hàng, BIN 6 số, số tài khoản và tên chủ tài khoản.");
  if(!(file instanceof File)||file.size<1||file.size>2*1024*1024)done("/settings","Chọn ảnh QR PNG, JPEG hoặc WebP tối đa 2 MB.");
- let payload:string;try{payload=await decodeVietQrImage(Buffer.from(await file.arrayBuffer()),{bankBin,accountNumber},file.type);}catch(error){done("/settings",error instanceof Error?error.message:"Không đọc được mã QR.");}
- const extension=file.type==="image/png"?"png":file.type==="image/webp"?"webp":file.type==="image/jpeg"?"jpg":"";if(!extension)done("/settings","Chỉ nhận ảnh PNG, JPEG hoặc WebP.");
- const path=`payment/${crypto.randomUUID()}.${extension}`,{error:uploadError}=await db.storage.from("payment-qr").upload(path,file,{contentType:file.type,upsert:false});
+ const qrBytes=Buffer.from(await file.arrayBuffer());
+ let payload:string;try{payload=await decodeVietQrImage(qrBytes,{bankBin,accountNumber});}catch(error){done("/settings",error instanceof Error?error.message:"Không đọc được mã QR.");}
+ let qrFormat:string|undefined;try{qrFormat=(await sharp(qrBytes).metadata()).format;}catch{done("/settings","Không xác định được định dạng ảnh QR.");}
+ if(!qrFormat||!new Set(["png","jpeg","webp"]).has(qrFormat))done("/settings","Chỉ nhận ảnh PNG, JPEG hoặc WebP.");
+ const extension=qrFormat==="jpeg"?"jpg":qrFormat,contentType=qrFormat==="jpeg"?"image/jpeg":`image/${qrFormat}`;
+ const path=`payment/${crypto.randomUUID()}.${extension}`,{error:uploadError}=await db.storage.from("payment-qr").upload(path,qrBytes,{contentType,upsert:false});
  if(uploadError)done("/settings","Không lưu được ảnh QR vào Supabase Storage.");
  const {error}=await db.rpc("save_bank_transfer_settings",{p_bank_name:bankName,p_bank_bin:bankBin,p_account_number:accountNumber,p_account_holder:accountHolder,p_qr_path:path,p_qr_payload:payload});
  if(error){await db.storage.from("payment-qr").remove([path]);done("/settings","Không lưu được tài khoản và QR. Kiểm tra migration/RLS.");}
