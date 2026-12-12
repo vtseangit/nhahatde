@@ -459,7 +459,7 @@ function ProductDialog({
                         </fieldset>
                     ))}
 
-                    {preparation.kind !== "default" && <fieldset className="choice-group"><legend>{preparation.label}</legend>{preparation.choices.map((choice) => <label className="choice-row" key={choice}><span><input type="radio" name="preparation-choice" checked={preparationChoice === choice} onChange={() => setPreparationChoice(choice)}/>{choice}</span></label>)}</fieldset>}
+                    {preparation.kind !== "default" && <fieldset className="preparation-choice-group"><legend>{preparation.label}</legend><div className="preparation-choice-list">{preparation.choices.map((choice) => <label className="preparation-chip" key={choice}><input type="radio" name="preparation-choice" checked={preparationChoice === choice} onChange={() => setPreparationChoice(choice)}/>{choice}</label>)}</div></fieldset>}
                     <label className="choice-group">Ghi chú riêng cho món<input maxLength={250} value={itemNote} onChange={(event) => setItemNote(event.target.value)} placeholder="Ví dụ: ít đá, không hành"/></label>
 
                     {hasUnconfiguredComboChoices && (
