@@ -427,8 +427,10 @@ export default function OnlineCheckout({
                                 unoptimized
                             />
                             <p>
-                                {bankTransfer.bankName} ·{" "}
-                                {bankTransfer.accountNumber}
+                                Ngân hàng: <b>{bankTransfer.bankName}</b>
+                            </p>
+                            <p>
+                                Số tài khoản: <b>{bankTransfer.accountNumber}</b>
                             </p>
                             <p>
                                 Chủ tài khoản:{" "}

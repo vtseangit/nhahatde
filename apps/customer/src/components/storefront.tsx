@@ -871,10 +871,7 @@ export default function Storefront({
         if (!catalog) return [];
         const normalizedSearch = search
             .trim()
-            .toLocaleLowerCase("vi")
-            .normalize("NFD")
-            .replace(/[\u0300-\u036f]/g, "")
-            .replace(/đ/g, "d");
+            .toLocaleLowerCase("vi");
         return catalog.products.filter((product) => {
             const categoryName =
                 catalog.categories.find(
@@ -882,10 +879,7 @@ export default function Storefront({
                 )?.name ?? "";
             const normalizedText =
                 `${product.name} ${product.description ?? ""} ${categoryName}`
-                    .toLocaleLowerCase("vi")
-                    .normalize("NFD")
-                    .replace(/[\u0300-\u036f]/g, "")
-                    .replace(/đ/g, "d");
+                    .toLocaleLowerCase("vi");
             return (
                 (categoryId === "all" || product.categoryId === categoryId) &&
                 normalizedText.includes(normalizedSearch)
@@ -1204,6 +1198,21 @@ export default function Storefront({
                     <p>
                         <a href="#menu">Xem thực đơn</a> ·{" "}
                         <a href="#track-order">Tra cứu đơn hàng</a>
+                    </p>
+                </div>
+                <div className="footer-detail">
+                    <strong>Liên hệ</strong>
+                    <p>
+                        <a href="tel:0373000300">Gọi 0373 000 300</a>
+                    </p>
+                    <p>
+                        <a
+                            href="https://zalo.me/0373000300"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                        >
+                            Tìm NHÀ HẠT DẺ trên Zalo
+                        </a>
                     </p>
                 </div>
                 <small className="footer-copy">© {storeName}</small>
