@@ -59,6 +59,9 @@ Source tích hợp Supabase Auth, Postgres/RLS, Storage và RPC. Chỉ cấu hì
 - `NEXT_PUBLIC_SUPABASE_URL`
 - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
 - `NEXT_PUBLIC_CUSTOMER_SITE_URL` (Admin, dùng để tạo QR bàn; ví dụ `https://nhahatde.vercel.app`)
+- `SUPABASE_SERVICE_ROLE_KEY` (chỉ Admin server, cần cho luồng đăng ký Owner có mã duyệt; tuyệt đối không dùng tiền tố `NEXT_PUBLIC_`)
+
+Luồng đăng ký Owner qua mã duyệt và các cấu hình Supabase/Vercel cần thiết được ghi tại `docs/admin-registration.md`.
 
 Local database/test dùng Supabase CLI theo `supabase/config.toml`. Migration trong repo là trạng thái source, không phải bằng chứng đã áp dụng lên hosted project. Xem `docs/supabase-deployment-runbook.md` và `docs/production-launch-checklist.md` trước khi triển khai.
 

@@ -143,3 +143,10 @@ tbody tr:hover{background:#fffaf6}
 .pos-preparation-choice label{display:inline-flex;min-height:34px;align-items:center;gap:6px;padding:0 10px;border:1px solid #e5d9cb;border-radius:999px;background:#fffefa;color:#5c4d43;font-size:10px;cursor:pointer}
 .pos-preparation-choice label:has(input:checked){border-color:#e63946;background:#fff0ed;color:#a82f37;font-weight:700}
 .pos-preparation-choice input{width:14px;height:14px;flex:none;margin:0;accent-color:#e63946}
+.login-fields{display:grid;gap:16px}
+.login-top-actions{position:absolute;top:20px;left:24px;right:24px;display:flex;align-items:center;justify-content:space-between;gap:16px;color:var(--muted);font-size:11px;font-weight:800;letter-spacing:.12em}
+.login-top-actions .button{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding-inline:18px}
+.login-link{margin:0;text-align:center;color:var(--muted);font-size:11px}
+.login-link a{color:var(--chestnut);font-weight:700;text-decoration:underline;text-underline-offset:3px}
+.login-button-link{display:grid;place-items:center}
+@media(max-width:500px){.login-top-actions{top:12px;left:12px;right:12px;font-size:9px}.login-top-actions .button{min-height:36px;padding-inline:12px}}
