@@ -22,21 +22,16 @@ export default function OrderStatusControl({ orderId, initialOrderStatus }: {
 }) {
   const router = useRouter();
   const [orderStatus, setOrderStatus] = useState(initialOrderStatus);
-  const [target, setTarget] = useState(initialOrderStatus === "ready" ? "completed" : "ready");
-  const [note, setNote] = useState("");
+  const [selectedAction, setSelectedAction] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const canChange = Boolean(progression[orderStatus]);
   const canCancel = ["placed", "accepted", "preparing"].includes(orderStatus);
 
-  async function updateOrder() {
-    if (target === "cancelled" && note.trim().length < 5) {
-      setMessage("Nhập lý do hủy (ít nhất 5 ký tự).");
-      return;
-    }
+  async function updateOrder(target: string, note: string) {
     const oldStatus = orderStatus;
-    const optimisticStatus = target;
-    setOrderStatus(optimisticStatus);
+    setOrderStatus(target);
+    setSelectedAction("");
     setMessage("");
     setBusy(true);
     try {
@@ -62,17 +57,28 @@ export default function OrderStatusControl({ orderId, initialOrderStatus }: {
     }
   }
 
+  function chooseAction(nextStatus: string) {
+    if (!nextStatus) return;
+    let note = "";
+    if (nextStatus === "cancelled") {
+      const reason = window.prompt("Nhập lý do hủy đơn (ít nhất 5 ký tự):");
+      if (reason === null) return;
+      note = reason.trim();
+      if (note.length < 5) {
+        setMessage("Lý do hủy cần ít nhất 5 ký tự.");
+        return;
+      }
+    }
+    void updateOrder(nextStatus, note);
+  }
+
   return <div className="order-controls">
-    <span className="status-pill">{labels[orderStatus] ?? orderStatus}</span>
-    {canChange ? <div className="order-status-actions">
-      <select aria-label="Chọn kết quả xử lý" value={target} onChange={(event) => setTarget(event.target.value)} disabled={busy}>
-        <option value="cancelled" disabled={!canCancel}>Đã hủy</option>
-        <option value="ready">Đã làm xong</option>
-        <option value="completed">Đã mang ra cho khách</option>
-      </select>
-      {target === "cancelled" ? <input aria-label="Lý do hủy" placeholder="Lý do hủy (bắt buộc)" maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} disabled={busy} /> : null}
-      <button className="button tiny" type="button" onClick={() => void updateOrder()} disabled={busy}>{busy ? "Đang lưu…" : "Cập nhật"}</button>
-    </div> : <small>{labels[orderStatus] ?? orderStatus}</small>}
+    {canChange ? <select className="order-action-select" aria-label={`Trạng thái đơn hiện tại: ${labels[orderStatus] ?? orderStatus}; chọn thao tác`} value={selectedAction} onChange={(event) => chooseAction(event.target.value)} disabled={busy}>
+      <option value="" disabled>{busy ? "Đang lưu…" : labels[orderStatus] ?? orderStatus}</option>
+      <option value="cancelled" disabled={!canCancel}>Đã hủy</option>
+      <option value="ready">Đã làm xong</option>
+      <option value="completed">Đã mang ra cho khách</option>
+    </select> : <span className="status-pill">{labels[orderStatus] ?? orderStatus}</span>}
     {message ? <small className="notice error order-action-message" role="alert">{message}</small> : null}
   </div>;
 }
@@ -108,7 +114,6 @@ export function PaymentCollectionControl({ paymentId, paymentMethod, initialStat
     }
   }
   return <div className="payment-collection">
-    <span className="status-pill">{labels[status] ?? status}</span>
     <label className="collect-checkbox"><input type="checkbox" checked={collected} disabled={status !== "pending" || busy} onChange={(event) => void markCollected(event.target.checked)} /><span>{collected ? "Đã thu" : "Tích để xác nhận đã thu"}</span></label>
     {message ? <small className="notice error order-action-message" role="alert">{message}</small> : null}
   </div>;

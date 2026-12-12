@@ -27,8 +27,14 @@ function resolvePreset(period: string) {
   return null;
 }
 
-export default async function OrdersPage({ searchParams }: { searchParams: Promise<{ error?: string; status?: string; from?: string; to?: string; period?: string; page?: string }> }) {
-  const { error, status, from: rawFrom, to: rawTo, period = "custom", page: rawPage } = await searchParams;
+function ordersHref(values: { view: string; status?: string; period?: string; from?: string; to?: string; page?: number }) {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(values)) if (value !== undefined && value !== "") params.set(key, String(value));
+  return `/orders?${params.toString()}`;
+}
+
+export default async function OrdersPage({ searchParams }: { searchParams: Promise<{ error?: string; status?: string; from?: string; to?: string; period?: string; page?: string; view?: string; focus?: string; pulse?: string }> }) {
+  const { error, status, from: rawFrom, to: rawTo, period = "custom", page: rawPage, view = "active", focus, pulse = "" } = await searchParams;
   const preset = resolvePreset(period);
   const from = preset?.from ?? rawFrom ?? "", to = preset?.to ?? rawTo ?? "";
   const pageSize=100, page=Math.max(0,Math.min(10000,Number.isInteger(Number(rawPage))?Number(rawPage):0));
@@ -40,7 +46,15 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   if(status&&["placed","accepted","preparing","ready","completed","cancelled"].includes(status))orderQuery=orderQuery.eq("status",status as never);
   if(from&&/^\d{4}-\d{2}-\d{2}$/.test(from))orderQuery=orderQuery.gte("created_at",`${from}T00:00:00+07:00`);
   if(to&&/^\d{4}-\d{2}-\d{2}$/.test(to)){const inclusiveEnd=new Date(`${to}T00:00:00+07:00`);if(Number.isFinite(inclusiveEnd.getTime())){inclusiveEnd.setUTCDate(inclusiveEnd.getUTCDate()+1);orderQuery=orderQuery.lt("created_at",inclusiveEnd.toISOString());}}
-  const { data: orders, error: dbError } = await orderQuery.range(page*pageSize,page*pageSize+pageSize-1);
+  const { data: allOrders, error: dbError } = await orderQuery.range(0,999);
+  const archivedRows = (allOrders ?? []).filter((order) => {
+    const paymentStatus = order.payments?.[0]?.status;
+    return (order.status === "completed" && paymentStatus === "captured") ||
+      (order.status === "cancelled" && ["cancelled", "refunded"].includes(paymentStatus ?? ""));
+  });
+  const activeRows = (allOrders ?? []).filter((order) => !archivedRows.some((archived) => archived.id === order.id));
+  const selectedRows = view === "archive" ? archivedRows : activeRows;
+  const orders = selectedRows.slice(page*pageSize,page*pageSize+pageSize);
   const ids = orders?.map((order) => order.id) ?? [];
   const sessionIds = [...new Set(orders?.map((order) => order.table_session_id).filter(Boolean) ?? [])];
   const [itemsResult, eventsResult, tableLinksResult] = ids.length
@@ -84,16 +98,20 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
     <ErrorNotice message={error} />
     <OrdersAutoRefresh />
     {itemsResult.error || eventsResult.error || tableLinksResult.error ? <p className="notice warning">Một phần chi tiết đơn hoặc lịch sử chưa tải được. Hãy kiểm tra quyền và quan hệ database.</p> : null}
-    <Panel title="Đơn hàng" detail="Lọc theo trạng thái và ngày tạo; mỗi trang hiển thị tối đa 100 đơn. Thanh toán chỉ xác nhận sau khi nhận tiền.">
-      <OrdersFilters status={status??""} period={period} from={from} to={to} />
-      {dbError ? <p className="notice error">Không tải được đơn. Kiểm tra migration và quyền Owner.</p> : !orders?.length ? <EmptyState title="Chưa có đơn hàng" detail="Các đơn thật sẽ xuất hiện khi được backend tạo." /> : <div className="table-scroll"><table>
-        <thead><tr><th>Đơn / món</th><th>Khách</th><th>Phục vụ</th><th>Trạng thái</th><th>Thanh toán</th><th>Ngày tạo</th><th>Tổng</th><th>Thao tác</th></tr></thead>
+    <Panel title={view === "archive" ? "Đơn cũ" : "Đơn cần xử lý"} detail="Đơn chưa hoàn tất hoặc còn khoản chưa xác nhận sẽ ở đây. Đơn hoàn thành và đã thu được chuyển sang mục đơn cũ.">
+      <div className="order-view-tabs">
+        <a className={view !== "archive" ? "active" : ""} href={ordersHref({ view: "active", status, period, from: rawFrom, to: rawTo, page: 0 })}>Cần xử lý <b>{activeRows.length}</b></a>
+        <a className={view === "archive" ? "active" : ""} href={ordersHref({ view: "archive", status, period, from: rawFrom, to: rawTo, page: 0 })}>Đơn cũ hơn <b>{archivedRows.length}</b></a>
+      </div>
+      <OrdersFilters status={status??""} period={period} from={from} to={to} view={view === "archive" ? "archive" : "active"} />
+      {dbError ? <p className="notice error">Không tải được đơn. Kiểm tra migration và quyền Owner.</p> : !orders.length ? <EmptyState title={view === "archive" ? "Chưa có đơn cũ" : "Không có đơn cần xử lý"} detail={view === "archive" ? "Đơn hoàn tất và đã thu sẽ được lưu tại đây." : "Đơn mới hoặc còn việc cần làm sẽ xuất hiện tại đây."} /> : <div className="table-scroll"><table>
+        <thead><tr><th>Đơn / món</th><th>Khách</th><th>Phục vụ</th><th>Trạng thái</th><th>Thanh toán</th><th>Tổng</th><th>Ngày tạo</th><th>Thao tác</th></tr></thead>
         <tbody>{orders.map((order) => {
           const payment = order.payments?.[0];
           const orderItems = itemsByOrder.get(order.id) ?? [];
           const statusEvents = eventsByOrder.get(order.id) ?? [];
           const tableNames = order.table_session_id ? tablesBySession.get(order.table_session_id) ?? [] : [];
-          return <tr key={order.id}>
+          return <tr key={`${order.id}:${order.id === focus ? pulse : ""}`} className={order.id === focus ? "order-row-highlight" : undefined}>
             <td>
               <b>#{order.order_number}</b><small>{order.channel.toUpperCase()}</small>
               <details><summary>{orderItems.length} dòng món</summary>
@@ -115,15 +133,15 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
             </td>
             <td>{order.guest_name ?? "Khách không cung cấp tên"}<small>{order.guest_phone ?? "Không cung cấp số điện thoại"}</small>{order.guest_email&&<small>{order.guest_email}</small>}</td>
             <td>{order.fulfillment === "dine_in" ? <><b>Dùng tại quán</b><small>{tableNames.length ? tableNames.join(", ") : "Chưa gắn bàn"}</small></> : <b>Mang đi</b>}</td>
-            <td><OrderStatusControl key={`${order.id}:${order.status}`} orderId={order.id} initialOrderStatus={order.status} /></td>
+            <td><span className="status-pill">{statusLabel(order.status)}</span></td>
             <td>{payment ? <><PaymentCollectionControl key={`${payment.id}:${payment.status}`} paymentId={payment.id} paymentMethod={payment.method} initialStatus={payment.status}/><small>{payment.method === "bank_transfer" ? "Chuyển khoản" : "Tiền mặt"} · {formatVnd(payment.amount_vnd)}</small>{payment.method === "bank_transfer" && payment.bank_transfer_snapshot ? <small>Người nhận lúc đặt: {payment.bank_transfer_snapshot.bank_name} · {payment.bank_transfer_snapshot.account_number} · {payment.bank_transfer_snapshot.account_holder} · <a href={db.storage.from("payment-qr").getPublicUrl(payment.bank_transfer_snapshot.qr_path).data.publicUrl} target="_blank" rel="noreferrer">QR đã lưu</a></small> : null}{payment.method === "bank_transfer" && !payment.bank_transfer_snapshot ? <small>Đơn cũ chưa có snapshot người nhận.</small> : null}</> : "—"}</td>
+            <td className="order-total">{formatVnd(order.total_vnd)}</td>
             <td>{dateTime(order.created_at)}</td>
-            <td>{formatVnd(order.total_vnd)}</td>
-            <td><small>Trạng thái và thanh toán được cập nhật độc lập.</small></td>
+            <td><OrderStatusControl key={`${order.id}:${order.status}`} orderId={order.id} initialOrderStatus={order.status} /></td>
           </tr>;
         })}</tbody>
       </table></div>}
-      <div className="inline-form"><a className="button secondary tiny" aria-disabled={page===0} href={`?status=${encodeURIComponent(status??"")}&from=${encodeURIComponent(from??"")}&to=${encodeURIComponent(to??"")}&page=${Math.max(0,page-1)}`}>Đơn mới hơn</a><span>Trang {page+1} · {orders?.length??0} đơn</span><a className="button secondary tiny" aria-disabled={(orders?.length??0)<pageSize} href={`?status=${encodeURIComponent(status??"")}&from=${encodeURIComponent(from??"")}&to=${encodeURIComponent(to??"")}&page=${page+1}`}>Đơn cũ hơn</a></div>
+      {selectedRows.length > pageSize ? <div className="inline-form"><a className="button secondary tiny" aria-disabled={page===0} href={ordersHref({ view, status, period, from: rawFrom, to: rawTo, page: Math.max(0,page-1) })}>Trang mới hơn</a><span>Trang {page+1} · {orders.length}/{selectedRows.length} đơn</span><a className="button secondary tiny" aria-disabled={(page+1)*pageSize>=selectedRows.length} href={ordersHref({ view, status, period, from: rawFrom, to: rawTo, page: page+1 })}>Trang cũ hơn</a></div> : null}
     </Panel>
   </>;
 }

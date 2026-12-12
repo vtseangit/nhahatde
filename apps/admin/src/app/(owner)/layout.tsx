@@ -7,6 +7,7 @@ import {
 } from "@nha-hat-de/shared/supabase/auth";
 import { logout } from "./actions";
 import { OwnerNavigation } from "./owner-navigation";
+import OrderNotifications from "./order-notifications";
 
 async function OwnerFrame({ children }: { children: React.ReactNode }) {
     const access = await getStoreOwnerAccess();
@@ -48,6 +49,7 @@ async function OwnerFrame({ children }: { children: React.ReactNode }) {
                     </div>
                 </div>
             </aside>
+            <OrderNotifications />
             <main className="main-area">
                 <header className="topbar">
                     <span>
