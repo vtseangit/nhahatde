@@ -9,6 +9,7 @@ import {
     useSyncExternalStore,
 } from "react";
 import { type CatalogProduct, type PublicCatalog } from "@/lib/catalog";
+import { getPreparationConfig } from "@/lib/product-preferences";
 import {
     getPublicProductImageUrl,
     parseProductImageReference,
@@ -166,11 +167,17 @@ function ProductCard({
               .filter((variant) => variant.isAvailable)
               .map((variant) => variant.priceVnd);
     const canConfigure = canConfigureProduct(product);
+    const storeDate = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
+    const soldOutToday = !canConfigure && product.variants.some((variant) => variant.soldOutOn === storeDate);
     const priceLabel = prices.length
         ? prices.length > 1
             ? `Từ ${formatVnd(Math.min(...prices))}`
             : formatVnd(prices[0])
-        : "Giá đang được cập nhật";
+        : product.variants.length && product.variants.every((variant) => !variant.isAvailable)
+            ? product.variants.some((variant) => variant.soldOutOn)
+                ? "Hết hàng hôm nay"
+                : "Hết hàng"
+            : "Giá đang được cập nhật";
 
     return (
         <article className="product-card">
@@ -180,6 +187,7 @@ function ProductCard({
                     {categoryName || "Thực đơn"}
                 </div>
                 <h3>{product.name}</h3>
+                {!canConfigure && product.variants.length > 0 && <p className="product-stock-note">{soldOutToday ? "Hết hàng hôm nay · Hẹn bạn ngày mai!" : "Tạm hết hàng"}</p>}
                 <p className="product-card__description">
                     {product.description ||
                         "Chưa có mô tả được cửa hàng cung cấp."}
@@ -192,7 +200,7 @@ function ProductCard({
                         disabled={!canConfigure}
                         onClick={() => onSelect(product)}
                     >
-                        {canConfigure ? "Chọn món" : "Đang cập nhật"}
+                        {canConfigure ? "Chọn món" : product.variants.length && product.variants.every((variant) => !variant.isAvailable) ? "Hết hàng" : "Đang cập nhật"}
                     </button>
                 </div>
             </div>
@@ -211,7 +219,7 @@ function ProductDialog({
     onClose: () => void;
     onAdd: (line: CartLine) => void;
 }) {
-    const [variantId, setVariantId] = useState(product.variants[0]?.id ?? "");
+    const [variantId, setVariantId] = useState(product.variants.find((variant) => variant.isAvailable)?.id ?? product.variants[0]?.id ?? "");
     const [selections, setSelections] = useState<SelectedOptions>(() =>
         Object.fromEntries(
             product.optionGroups.map((group) => [
@@ -225,6 +233,9 @@ function ProductDialog({
         ),
     );
     const [quantity, setQuantity] = useState(1);
+    const preparation = getPreparationConfig(categoryName, product.name);
+    const [preparationChoice, setPreparationChoice] = useState(preparation.defaultChoice);
+    const [itemNote, setItemNote] = useState("");
     const [validationMessage, setValidationMessage] = useState("");
 
     const chosenOptions = product.optionGroups.flatMap((group) =>
@@ -297,7 +308,7 @@ function ProductDialog({
             ? "Combo"
             : (variant?.name ?? "");
         const line: CartLine = {
-            key: makeCartKey(cartVariantId, chosen),
+            key: makeCartKey(cartVariantId, chosen, preparationChoice, itemNote.trim()),
             productId: product.id,
             productName: product.name,
             variantId: cartVariantId,
@@ -305,6 +316,9 @@ function ProductDialog({
             options: chosen,
             quantity,
             unitPriceVnd: unitPrice,
+            preparationKind: preparation.kind,
+            preparationLabel: preparationChoice,
+            itemNote: itemNote.trim(),
         };
         onAdd(line);
         onClose();
@@ -445,6 +459,9 @@ function ProductDialog({
                         </fieldset>
                     ))}
 
+                    {preparation.kind !== "default" && <fieldset className="choice-group"><legend>{preparation.label}</legend>{preparation.choices.map((choice) => <label className="choice-row" key={choice}><span><input type="radio" name="preparation-choice" checked={preparationChoice === choice} onChange={() => setPreparationChoice(choice)}/>{choice}</span></label>)}</fieldset>}
+                    <label className="choice-group">Ghi chú riêng cho món<input maxLength={250} value={itemNote} onChange={(event) => setItemNote(event.target.value)} placeholder="Ví dụ: ít đá, không hành"/></label>
+
                     {hasUnconfiguredComboChoices && (
                         <p className="inline-warning">
                             Combo có lựa chọn thành phần nhưng cấu hình hiện tại
@@ -520,6 +537,7 @@ function CartDrawer({
     catalog,
     onClose,
     onChangeQuantity,
+    onChangeNote,
     onRemove,
     receipt,
     onOrderCreated,
@@ -530,6 +548,7 @@ function CartDrawer({
     catalog: PublicCatalog | null;
     onClose: () => void;
     onChangeQuantity: (key: string, quantity: number) => void;
+    onChangeNote: (key: string, note: string) => void;
     onRemove: (key: string) => void;
     receipt: OnlineOrderReceipt | null;
     onOrderCreated: (receipt: OnlineOrderReceipt) => void;
@@ -625,6 +644,7 @@ function CartDrawer({
                                         <div>
                                             <h3>{line.productName}</h3>
                                             <p>{line.variantName}</p>
+                                            <small>{line.preparationLabel ?? "Mặc định"}</small>
                                             {line.options.length > 0 && (
                                                 <small>
                                                     {line.options
@@ -644,6 +664,7 @@ function CartDrawer({
                                             Xóa
                                         </button>
                                     </div>
+                                    <label className="cart-line__note">Ghi chú riêng cho món<input maxLength={250} defaultValue={line.itemNote ?? ""} onBlur={(event) => onChangeNote(line.key, event.currentTarget.value)} placeholder="Ví dụ: ít đá, không hành"/></label>
                                     <div className="cart-line__bottom">
                                         <div className="quantity-control quantity-control--compact">
                                             <button
@@ -884,7 +905,7 @@ export default function Storefront({
                 (categoryId === "all" || product.categoryId === categoryId) &&
                 normalizedText.includes(normalizedSearch)
             );
-        });
+        }).sort((left, right) => Number(canConfigureProduct(right)) - Number(canConfigureProduct(left)));
     }, [catalog, categoryId, search]);
 
     const cartCount = cart.reduce((sum, line) => sum + line.quantity, 0);
@@ -924,6 +945,14 @@ export default function Storefront({
                     : line,
             ),
         );
+    }
+
+    function changeLineNote(key: string, note: string) {
+        updateCart((current) => current.map((line) => {
+            if (line.key !== key) return line;
+            const itemNote = note.slice(0, 250);
+            return { ...line, itemNote, key: makeCartKey(line.variantId, line.options, line.preparationLabel, itemNote) };
+        }));
     }
 
     const storeName = catalog?.storeName ?? "NHÀ HẠT DẺ";
@@ -1247,6 +1276,7 @@ export default function Storefront({
                     bankTransfer={bankTransfer}
                     onClose={() => setCartOpen(false)}
                     onChangeQuantity={changeQuantity}
+                    onChangeNote={changeLineNote}
                     onRemove={(key) =>
                         updateCart((current) =>
                             current.filter((line) => line.key !== key),

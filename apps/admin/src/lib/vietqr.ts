@@ -43,7 +43,7 @@ export async function decodeVietQrImage(bytes: Buffer, expected: VietQrAccount, 
   const actualType=metadata.format==="jpeg"?"image/jpeg":`image/${metadata.format}`;
   if(contentType&&contentType!==actualType)throw new Error("Định dạng ảnh không khớp kiểu tệp được gửi lên.");
   if (metadata.width > 6000 || metadata.height > 6000) throw new Error("Kích thước ảnh quá lớn.");
-  const { data, info } = await image.rotate().flatten({ background: "white" }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const { data, info } = await image.rotate().resize({ width: 1200, height: 1200, fit: "inside", withoutEnlargement: true }).flatten({ background: "white" }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   const rgba = new Uint8Array(data), rgb = new Uint8ClampedArray(info.width * info.height * 3);
   for (let src = 0, dst = 0; src < rgba.length; src += 4) { rgb[dst++] = rgba[src]!; rgb[dst++] = rgba[src + 1]!; rgb[dst++] = rgba[src + 2]!; }
   let payload: string;

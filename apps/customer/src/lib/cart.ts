@@ -14,14 +14,18 @@ export type CartLine = {
   options: CartOption[];
   quantity: number;
   unitPriceVnd: number;
+  preparationKind?: "sugar" | "spice" | "default";
+  preparationLabel?: string;
+  itemNote?: string;
 };
 
 export function formatVnd(amount: number): string {
   return `${new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 }).format(amount)} ₫`;
 }
 
-export function makeCartKey(variantId: string, options: CartOption[]): string {
-  return `${variantId}:${options.map((option) => option.id).sort().join(",")}`;
+export function makeCartKey(variantId: string, options: CartOption[], preparationLabel = "", itemNote = ""): string {
+  const base = `${variantId}:${options.map((option) => option.id).sort().join(",")}`;
+  return preparationLabel || itemNote ? `${base}:${encodeURIComponent(preparationLabel)}:${encodeURIComponent(itemNote)}` : base;
 }
 
 export function readCart(value: string | null): CartLine[] {
@@ -59,7 +63,7 @@ function isCartLine(value: unknown): value is CartLine {
         option.priceDeltaVnd >= 0,
     ) &&
     new Set(line.options.map((option) => option.id)).size === line.options.length &&
-    line.key === makeCartKey(line.variantId, line.options)
+    line.key === makeCartKey(line.variantId, line.options, line.preparationLabel, line.itemNote)
   );
 }
 

@@ -33,7 +33,7 @@ type TrackResult = {
     currency?: string;
     created_at?: string;
     items?: {
-        snapshot?: { product_name?: string; variant_name?: string };
+        snapshot?: { product_name?: string; variant_name?: string; preparation_label?: string; item_note?: string | null };
         quantity?: number;
         line_total_vnd?: number | string;
     }[];
@@ -123,11 +123,17 @@ export default function OnlineCheckout({
                           combo_product_id: product.id,
                           quantity: line.quantity,
                           option_ids: [],
+                          preparation_kind: line.preparationKind ?? "default",
+                          preparation_label: line.preparationLabel ?? "Mặc định",
+                          item_note: line.itemNote ?? "",
                       }
                     : {
                           variant_id: line.variantId,
                           quantity: line.quantity,
                           option_ids: line.options.map((option) => option.id),
+                          preparation_kind: line.preparationKind ?? "default",
+                          preparation_label: line.preparationLabel ?? "Mặc định",
+                          item_note: line.itemNote ?? "",
                       };
             });
             const requestSignature = JSON.stringify([
@@ -597,6 +603,8 @@ function OrderTrackerForm({ receipt }: { receipt: OnlineOrderReceipt | null }) {
                                     {item.snapshot?.variant_name
                                         ? ` · ${item.snapshot.variant_name}`
                                         : ""}{" "}
+                                    · {item.snapshot?.preparation_label ?? "Mặc định"}{" "}
+                                    {item.snapshot?.item_note ? ` · Ghi chú: ${item.snapshot.item_note} ` : ""}
                                     × {item.quantity ?? 1} ·{" "}
                                     {money(Number(item.line_total_vnd ?? 0))}
                                 </li>

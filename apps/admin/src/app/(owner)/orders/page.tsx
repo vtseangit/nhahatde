@@ -131,13 +131,15 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
               <b>#{order.order_number}</b><small>{order.channel.toUpperCase()}</small>
               <details><summary>{orderItems.length} dòng món</summary>
                 {orderItems.map((item, index) => {
-                  const snapshot = item.item_snapshot as { product_name?: string; variant_name?: string; combo_components?: { variant_name?: string; quantity?: number }[] };
+                  const snapshot = item.item_snapshot as { product_name?: string; variant_name?: string; preparation_label?: string; item_note?: string | null; combo_components?: { variant_name?: string; quantity?: number }[] };
                   const options = Array.isArray(item.selected_options) ? item.selected_options as { name?: string; price_delta_vnd?: number }[] : [];
                   return <div key={`${order.id}-item-${index}`} className="order-item-detail">
                     <b>{snapshot.product_name ?? "Món trong đơn"}</b>{snapshot.variant_name ? ` · ${snapshot.variant_name}` : ""}
                     <small>{item.quantity} × {formatVnd(item.unit_price_vnd)} = {formatVnd(Number(item.unit_price_vnd) * item.quantity)}</small>
                     {options.length ? <small>Tùy chọn: {options.map((option) => `${option.name ?? "Lựa chọn"}${option.price_delta_vnd ? ` (+${formatVnd(option.price_delta_vnd)})` : ""}`).join(", ")}</small> : null}
                     {snapshot.combo_components?.length ? <small>Thành phần: {snapshot.combo_components.map((part) => `${part.variant_name ?? "Món"} × ${part.quantity ?? 1}`).join(", ")}</small> : null}
+                    <small>{snapshot.preparation_label ?? "Mặc định"}</small>
+                    {snapshot.item_note ? <small>Ghi chú món: {snapshot.item_note}</small> : null}
                   </div>;
                 })}
                 {order.note ? <p>Ghi chú khách: {order.note}</p> : null}

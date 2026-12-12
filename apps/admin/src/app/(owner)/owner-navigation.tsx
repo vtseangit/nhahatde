@@ -9,7 +9,6 @@ const nav = [
     ["/orders", "Đơn hàng", "▤"],
     ["/catalog", "Thực đơn", "◈"],
     ["/tables", "Bàn", "▦"],
-    ["/inventory", "Kho nguyên liệu", "▧"],
     ["/customers", "Khách hàng", "♧"],
     ["/reports", "Thu chi & báo cáo", "⌁"],
     ["/settings", "Cài đặt", "⚙"],

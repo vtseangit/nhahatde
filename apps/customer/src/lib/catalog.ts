@@ -28,6 +28,7 @@ export type CatalogVariant = {
   priceVnd: number;
   sortOrder: number;
   isAvailable: boolean;
+  soldOutOn: string | null;
 };
 
 export type ComboComponent = { productName:string; variantName:string; quantity:number };
@@ -63,7 +64,7 @@ type ProductRow = {
   image_path: string | null;
   is_combo: boolean;
 };
-type VariantRow = { id: string; product_id: string; name: string; price_vnd: number | string; sort_order: number; is_available: boolean };
+type VariantRow = { id: string; product_id: string; name: string; price_vnd: number | string; sort_order: number; is_available: boolean; sold_out_on?: string | null };
 type LinkRow = { product_id: string; option_group_id: string; sort_order: number };
 type GroupRow = {
   id: string;
@@ -136,10 +137,9 @@ export async function loadPublicCatalog(): Promise<PublicCatalog> {
     standardProductIds.length
       ? supabase
           .from("product_variants")
-          .select("id,product_id,name,price_vnd,sort_order,is_available")
+      .select("id,product_id,name,price_vnd,sort_order,is_available,sold_out_on")
           .in("product_id", standardProductIds)
           .eq("is_active", true)
-          .eq("is_available", true)
           .order("sort_order")
           .returns<VariantRow[]>()
       : Promise.resolve({ data: [] as VariantRow[], error: null }),
@@ -174,11 +174,11 @@ export async function loadPublicCatalog(): Promise<PublicCatalog> {
   const compatibleVariantResult = variantResult.error && standardProductIds.length
     ? await supabase
         .from("product_variants")
-        .select("id,product_id,name,price_vnd,sort_order")
+        .select("id,product_id,name,price_vnd,sort_order,is_available")
         .in("product_id", standardProductIds)
         .eq("is_active", true)
         .order("sort_order")
-        .returns<Omit<VariantRow, "is_available">[]>()
+        .returns<Omit<VariantRow, "sold_out_on">[]>()
     : variantResult;
 
   if (compatibleVariantResult.error) throwCatalogError(compatibleVariantResult.error);
@@ -213,6 +213,7 @@ export async function loadPublicCatalog(): Promise<PublicCatalog> {
   if (optionResult.error) throwCatalogError(optionResult.error);
 
   const variantsByProduct = new Map<string, CatalogVariant[]>();
+  const storeDate = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
   for (const variant of compatibleVariantResult.data ?? []) {
     const list = variantsByProduct.get(variant.product_id) ?? [];
     list.push({
@@ -220,7 +221,8 @@ export async function loadPublicCatalog(): Promise<PublicCatalog> {
       name: variant.name,
       priceVnd: Number(variant.price_vnd),
       sortOrder: variant.sort_order,
-      isAvailable: "is_available" in variant ? variant.is_available : true,
+      isAvailable: ("is_available" in variant ? variant.is_available : true) || ("sold_out_on" in variant && Boolean(variant.sold_out_on && variant.sold_out_on < storeDate)),
+      soldOutOn: "sold_out_on" in variant ? variant.sold_out_on ?? null : null,
     });
     variantsByProduct.set(variant.product_id, list);
   }
