@@ -3,6 +3,7 @@
 import Image from "next/image";
 import {
     useEffect,
+    useCallback,
     useMemo,
     useRef,
     useState,
@@ -539,10 +540,7 @@ function CartDrawer({
     onChangeQuantity,
     onChangeNote,
     onRemove,
-    receipt,
-    onOrderCreated,
-    bankTransfer,
-    tableQr,
+    onCheckout,
 }: {
     lines: CartLine[];
     catalog: PublicCatalog | null;
@@ -550,10 +548,7 @@ function CartDrawer({
     onChangeQuantity: (key: string, quantity: number) => void;
     onChangeNote: (key: string, note: string) => void;
     onRemove: (key: string) => void;
-    receipt: OnlineOrderReceipt | null;
-    onOrderCreated: (receipt: OnlineOrderReceipt) => void;
-    bankTransfer: BankTransferDetails | null;
-    tableQr: { token: string; name: string } | null;
+    onCheckout: () => void;
 }) {
     const details = lines.map((line) => {
         const product = catalog?.products.find(
@@ -563,9 +558,6 @@ function CartDrawer({
     });
     const unavailable = details.some(
         (item) => item.reconciliation.status === "unavailable",
-    );
-    const needsConfirmation = details.some(
-        (item) => item.reconciliation.status === "changed",
     );
     const total = unavailable
         ? null
@@ -761,16 +753,7 @@ function CartDrawer({
                         </div>
                     </>
                 )}
-                <OnlineCheckout
-                    key={tableQr?.token ?? "pickup"}
-                    lines={lines}
-                    catalog={catalog}
-                    unavailable={unavailable || needsConfirmation}
-                    receipt={receipt}
-                    onOrderCreated={onOrderCreated}
-                    bankTransfer={bankTransfer}
-                    tableQr={tableQr}
-                />
+                {lines.length > 0 && <div className="cart-drawer__continue"><button className="button button--outline" type="button" onClick={onClose}>Tiếp tục chọn món</button><button className="button button--primary" type="button" onClick={onCheckout}>Chọn chỗ thanh toán</button></div>}
             </aside>
         </div>
     );
@@ -801,6 +784,9 @@ export default function Storefront({
         getServerCartSnapshot,
     );
     const [cartOpen, setCartOpen] = useState(false);
+    const [checkoutOpen, setCheckoutOpen] = useState(false);
+    const [tableUnpaidBalance, setTableUnpaidBalance] = useState<number | null>(null);
+    const [balanceTableId, setBalanceTableId] = useState<string | null>(null);
     const [orderReceipt, setOrderReceipt] = useState<OnlineOrderReceipt | null>(
         null,
     );
@@ -808,6 +794,7 @@ export default function Storefront({
 
     const [tableQr, setTableQr] = useState<{
         token: string;
+        id: string;
         name: string;
     } | null>(null);
 
@@ -851,16 +838,19 @@ export default function Storefront({
                 ({ data, error }) => {
                     const result = data as {
                         valid?: boolean;
+                        table_id?: string;
                         table_name?: string;
                     } | null;
 
                     if (
                         !error &&
                         result?.valid &&
+                        result.table_id &&
                         result.table_name
                     ) {
                         setTableQr({
                             token,
+                            id: result.table_id,
                             name: result.table_name,
                         });
 
@@ -909,6 +899,16 @@ export default function Storefront({
     }, [catalog, categoryId, search]);
 
     const cartCount = cart.reduce((sum, line) => sum + line.quantity, 0);
+    const handleBalanceChange = useCallback((amount: number | null, forTableId: string | null) => {
+        setTableUnpaidBalance(amount);
+        setBalanceTableId(forTableId);
+    }, []);
+    const unpaidAmountLabel = balanceTableId && tableUnpaidBalance !== null ? formatVnd(tableUnpaidBalance) : null;
+    const checkoutUnavailable = !catalog || cart.some(line => {
+        const product = catalog.products.find(item => item.id === line.productId);
+        const status = reconcileCartLine(line, product).status;
+        return status === "unavailable" || status === "changed";
+    });
 
     function addLine(line: CartLine) {
         updateCart((current) => {
@@ -977,15 +977,10 @@ export default function Storefront({
                     <a href="#menu">Thực đơn</a>
                     <a href="#about">Về quán</a>
                 </nav>
-                <button
-                    className="button button--cart"
-                    type="button"
-                    onClick={() => setCartOpen(true)}
-                    aria-label={`Mở giỏ hàng, ${cartCount} món`}
-                >
-                    <span aria-hidden="true">♧</span> Giỏ hàng{" "}
-                    <b>{cartCount}</b>
-                </button>
+                <div className="site-header__actions">
+                    <button className="button button--cart" type="button" onClick={() => setCartOpen(true)} aria-label={`Mở giỏ hàng, ${cartCount} món`}><span aria-hidden="true">♧</span> Giỏ hàng <b>{cartCount}</b></button>
+                    <button className="button button--primary" type="button" onClick={() => setCheckoutOpen(true)}>Thanh toán{unpaidAmountLabel && <span className="checkout-button-amount"> · {unpaidAmountLabel}</span>}</button>
+                </div>
             </header>
 
             <section className="hero" id="top">
@@ -1273,7 +1268,6 @@ export default function Storefront({
                 <CartDrawer
                     lines={cart}
                     catalog={catalog}
-                    bankTransfer={bankTransfer}
                     onClose={() => setCartOpen(false)}
                     onChangeQuantity={changeQuantity}
                     onChangeNote={changeLineNote}
@@ -1282,14 +1276,19 @@ export default function Storefront({
                             current.filter((line) => line.key !== key),
                         )
                     }
-                    receipt={orderReceipt}
-                    onOrderCreated={(receipt) => {
-                        setOrderReceipt(receipt);
-                        updateCart(() => []);
-                    }}
-                    tableQr={tableQr}
+                    onCheckout={() => { setCartOpen(false); setCheckoutOpen(true); }}
                 />
             )}
+            {checkoutOpen && <div className="checkout-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setCheckoutOpen(false); }}>
+                <aside className="checkout-drawer" role="dialog" aria-modal="true" aria-labelledby="checkout-title">
+                    <header className="checkout-drawer__header"><div><p className="eyebrow">Hoàn tất đơn hàng</p><h2 id="checkout-title">Thanh toán</h2></div><button className="icon-button" type="button" aria-label="Đóng thanh toán" onClick={() => setCheckoutOpen(false)}>×</button></header>
+                    <OnlineCheckout key={tableQr?.token ?? "pickup"} lines={cart} catalog={catalog} unavailable={checkoutUnavailable} receipt={cart.length ? null : orderReceipt} onOrderCreated={receipt => { setOrderReceipt(receipt); updateCart(() => []); }} bankTransfer={bankTransfer} tableQr={tableQr} onBalanceChange={handleBalanceChange} />
+                </aside>
+            </div>}
+            <div className="order-action-bar" aria-label="Thao tác đặt món">
+                <button className="button button--cart" type="button" onClick={() => { setCheckoutOpen(false); setCartOpen(true); }}><span aria-hidden="true">♧</span> Giỏ hàng <b>{cartCount}</b></button>
+                <button className="button button--primary" type="button" onClick={() => { setCartOpen(false); setCheckoutOpen(true); }}>Thanh toán <span>{unpaidAmountLabel ? `· ${unpaidAmountLabel}` : cartCount ? `· ${formatVnd(cart.reduce((sum, line) => sum + line.unitPriceVnd * line.quantity, 0))}` : ""}</span></button>
+            </div>
         </main>
     );
 }

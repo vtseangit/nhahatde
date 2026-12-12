@@ -50,6 +50,7 @@ export default function OnlineCheckout({
     onOrderCreated,
     bankTransfer,
     tableQr,
+    onBalanceChange,
 }: {
     lines: CartLine[];
     catalog: PublicCatalog | null;
@@ -57,20 +58,22 @@ export default function OnlineCheckout({
     receipt: OnlineOrderReceipt | null;
     onOrderCreated: (receipt: OnlineOrderReceipt) => void;
     bankTransfer: BankTransferDetails | null;
-    tableQr: { token: string; name: string } | null;
+    tableQr: { token: string; id: string; name: string } | null;
+    onBalanceChange: (amount: number | null, tableId: string | null) => void;
 
 }) {
     const idempotency = useRef<{ signature: string; key: string } | null>(null);
-    const [paymentMethod, setPaymentMethod] = useState<
-        "cash" | "bank_transfer"
-    >("cash");
     const [fulfillment, setFulfillment] = useState<"pickup" | "dine_in">(
         tableQr ? "dine_in" : "pickup",
     );
+    const paymentMethod: "cash" | "bank_transfer" = fulfillment === "pickup" && bankTransfer ? "bank_transfer" : "cash";
     const [tables, setTables] = useState<{ id: string; name: string }[]>([]);
-    const [tableId, setTableId] = useState("");
+    const [tableId, setTableId] = useState(tableQr?.id ?? "");
     const [tablesLoading, setTablesLoading] = useState(true);
     const [tablesError, setTablesError] = useState("");
+    const [tableBalance, setTableBalance] = useState<number | null>(null);
+    const [balanceLoading, setBalanceLoading] = useState(false);
+    const [balanceError, setBalanceError] = useState("");
 
     useEffect(() => {
         let active = true;
@@ -86,12 +89,31 @@ export default function OnlineCheckout({
                 } else {
                     const available = (data ?? []) as { id: string; name: string }[];
                     setTables(available);
+                    setTableId(current => current || (tableQr && available.some(table => table.id === tableQr.id) ? tableQr.id : ""));
                     setTablesError("");
                 }
                 setTablesLoading(false);
             });
         return () => { active = false; };
-    }, []);
+    }, [tableQr]);
+
+    useEffect(() => {
+        if (fulfillment !== "dine_in" || !tableId) return;
+        let active = true;
+        void createSupabaseBrowserClient().rpc("get_storefront_table_balance", { p_table_id: tableId }).then(({ data, error: queryError }) => {
+            if (!active) return;
+            const result = data as { total_unpaid_vnd?: number | string } | null;
+            if (queryError || !result || result.total_unpaid_vnd === undefined) {
+                setTableBalance(null); setBalanceError("Chưa tải được số tiền còn lại của bàn.");
+                onBalanceChange(null, null);
+            } else {
+                setTableBalance(Number(result.total_unpaid_vnd)); setBalanceError("");
+                onBalanceChange(Number(result.total_unpaid_vnd), tableId);
+            }
+            setBalanceLoading(false);
+        }, () => { if (active) { setTableBalance(null); setBalanceError("Chưa tải được số tiền còn lại của bàn."); onBalanceChange(null, null); setBalanceLoading(false); } });
+        return () => { active = false; };
+    }, [fulfillment, tableId, onBalanceChange]);
 
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
@@ -101,12 +123,18 @@ export default function OnlineCheckout({
         if (!catalog || unavailable) return;
         const data = new FormData(event.currentTarget);
         const guestName = String(data.get("guest_name") ?? "").trim();
+        const guestPhone = String(data.get("guest_phone") ?? "").trim();
+        const guestEmail = String(data.get("guest_email") ?? "").trim();
         if (!guestName) {
             setError("Vui lòng nhập tên khách.");
             return;
         }
         if (fulfillment === "dine_in" && !tableId) {
             setError("Vui lòng chọn bàn.");
+            return;
+        }
+        if (!guestPhone && !guestEmail) {
+            setError("Vui lòng nhập số điện thoại hoặc email để quán có thể liên hệ về đơn.");
             return;
         }
         setBusy(true);
@@ -161,9 +189,9 @@ export default function OnlineCheckout({
                     p_items: items,
                     p_fulfillment: fulfillment,
                     p_guest_name: guestName,
-                    p_guest_phone: String(data.get("guest_phone") ?? "").trim() || null,
+                    p_guest_phone: guestPhone || null,
                     p_guest_email:
-                        String(data.get("guest_email") ?? "") || null,
+                        guestEmail || null,
                     p_payment_method: paymentMethod,
                     p_idempotency_key: idempotencyKey,
                     p_note: String(data.get("note") ?? "") || null,
@@ -183,8 +211,8 @@ export default function OnlineCheckout({
                         p_items: items,
                         p_fulfillment: fulfillment,
                         p_guest_name: guestName,
-                        p_guest_phone: String(data.get("guest_phone") ?? "").trim(),
-                        p_guest_email: String(data.get("guest_email") ?? "") || null,
+                        p_guest_phone: guestPhone || null,
+                        p_guest_email: guestEmail || null,
                         p_payment_method: paymentMethod,
                         p_idempotency_key: idempotencyKey,
                         p_note: String(data.get("note") ?? "") || null,
@@ -233,6 +261,12 @@ export default function OnlineCheckout({
                     ? { bankTransferSnapshot: orderBankTransfer }
                     : {}),
             });
+            if (fulfillment === "dine_in" && tableId) {
+                void supabase.rpc("get_storefront_table_balance", { p_table_id: tableId }).then(({ data: balanceData, error: balanceQueryError }) => {
+                    const updatedBalance = balanceData as { total_unpaid_vnd?: number | string } | null;
+                    if (!balanceQueryError && updatedBalance?.total_unpaid_vnd !== undefined) { setTableBalance(Number(updatedBalance.total_unpaid_vnd)); onBalanceChange(Number(updatedBalance.total_unpaid_vnd), tableId); }
+                });
+            }
         } catch (cause) {
             setError(
                 cause instanceof Error
@@ -244,7 +278,16 @@ export default function OnlineCheckout({
         }
     }
 
-    if (!lines.length && !receipt) return null;
+    const placeSelector = <fieldset className="checkout-choice-group"><legend>Chọn chỗ thanh toán</legend><div className="checkout-place-options">
+        <label className={`checkout-place-choice${fulfillment === "dine_in" ? " is-selected" : ""}`}><input type="radio" name="fulfillment" value="dine_in" checked={fulfillment === "dine_in"} onChange={() => { setFulfillment("dine_in"); setTableBalance(null); setBalanceLoading(Boolean(tableId)); setBalanceError(""); onBalanceChange(null, null); }} /><span><b>Thanh toán tại bàn</b><small>Gộp số tiền các món chưa thanh toán theo bàn</small></span></label>
+        <label className={`checkout-place-choice${fulfillment === "pickup" ? " is-selected" : ""}`}><input type="radio" name="fulfillment" value="pickup" checked={fulfillment === "pickup"} onChange={() => { setFulfillment("pickup"); setTableBalance(null); setBalanceLoading(false); setBalanceError(""); onBalanceChange(null, null); }} /><span><b>{bankTransfer ? "Mang đi · thanh toán ngay" : "Mang đi · thanh toán khi nhận"}</b><small>{bankTransfer ? "Gửi đơn xong sẽ hiện QR chuyển khoản cho đơn này" : "Quán chưa cấu hình QR chuyển khoản để trả trước"}</small></span></label>
+    </div></fieldset>;
+    const tableSelector = <fieldset className="checkout-table-info checkout-choice-group">
+        <legend>Chọn bàn thanh toán</legend>
+        {tablesLoading ? <small>Đang tải danh sách bàn…</small> : tablesError ? <small>{tablesError}</small> : !tables.length ? <small>Quán chưa có bàn khả dụng.</small> : <div className="checkout-table-list">{tables.map(table => <label className={`checkout-table-choice${tableId === table.id ? " is-selected" : ""}`} key={table.id}><input type="radio" name="table_id" value={table.id} checked={tableId === table.id} onChange={() => { setTableId(table.id); setTableBalance(null); setBalanceLoading(true); setBalanceError(""); onBalanceChange(null, null); }} /><span><b>{table.name}</b>{tableQr?.id === table.id && <small>Bàn từ mã QR đang quét</small>}</span>{tableId === table.id && <i aria-hidden="true">✓</i>}</label>)}</div>}
+        {tableQr && <small className="checkout-qr-table-note">Đã chọn sẵn {tableQr.name}; bạn có thể chọn bàn khác.</small>}
+        {tableId && <div className="checkout-balance" aria-live="polite"><span>{tables.find(table => table.id === tableId)?.name ?? "Bàn"} · các món chưa thanh toán</span><strong>{balanceLoading ? "Đang tính…" : tableBalance === null ? "—" : money(tableBalance)}</strong>{balanceError && <small>{balanceError}</small>}<small>Số tiền này gồm các đơn đã gửi trước đó, chưa gồm giỏ món hiện tại.</small></div>}
+    </fieldset>;
     return (
         <>
             {receipt ? (
@@ -327,6 +370,15 @@ export default function OnlineCheckout({
                             món.
                         </p>
                     )}
+                    {placeSelector}
+                    {fulfillment === "dine_in" && tableSelector}
+                </section>
+            ) : !lines.length ? (
+                <section className="checkout-form checkout-balance-only">
+                    <strong>Số tiền cần thanh toán</strong>
+                    {placeSelector}
+                    {fulfillment === "dine_in" ? tableSelector : <p className="muted">Giỏ hàng chưa có món. Thêm món trước để gửi đơn mang đi.</p>}
+                    {fulfillment === "dine_in" && tableId && <p className="muted">Số tiền trên là tổng các khoản chưa thanh toán thuộc phiên của bàn. Nhờ nhân viên đối soát khi thanh toán để cập nhật trạng thái từng đơn.</p>}
                 </section>
             ) : (
                 <form className="checkout-form" onSubmit={submit}>
@@ -341,41 +393,11 @@ export default function OnlineCheckout({
                         />
                     </label>
 
-                    {fulfillment === "pickup" ? (
-                        <label>
-                            Số điện thoại (tùy chọn)
-                            <input
-                                name="guest_phone"
-                                type="tel"
-                                maxLength={32}
-                                autoComplete="tel"
-                                placeholder="Có thể để trống"
-                            />
-                        </label>
-                    ) : (
-                        <div className="checkout-table-info">
-                            <label htmlFor="dine-in-table">Chọn bàn</label>
-                            <select
-                                id="dine-in-table"
-                                name="table_id"
-                                required
-                                value={tableId}
-                                onChange={(event) => setTableId(event.target.value)}
-                                disabled={tablesLoading || tables.length === 0}
-                            >
-                                <option value="">
-                                    {tablesLoading ? "Đang tải bàn…" : "Chọn bàn"}
-                                </option>
-                                {tables.map((table) => (
-                                    <option key={table.id} value={table.id}>{table.name}</option>
-                                ))}
-                            </select>
-                            {tablesError && <small>{tablesError}</small>}
-                            {!tablesLoading && !tablesError && tables.length === 0 && (
-                                <small>Quán chưa có bàn đang trống. Vui lòng thử lại sau.</small>
-                            )}
-                        </div>
-                    )}
+                    <label>
+                        Số điện thoại (cần số điện thoại hoặc email)
+                        <input name="guest_phone" type="tel" maxLength={32} autoComplete="tel" placeholder="Nhập số điện thoại hoặc để trống nếu dùng email" />
+                    </label>
+                    {fulfillment === "dine_in" && tableSelector}
 
                     <label>
                         Email (tùy chọn)
@@ -387,65 +409,10 @@ export default function OnlineCheckout({
                         />
                     </label>
 
-                    <label>
-                        Hình thức phục vụ
-                        <select
-                            value={fulfillment}
-                            onChange={(event) =>
-                                setFulfillment(
-                                    event.target.value as "pickup" | "dine_in",
-                                )
-                            }
-                        >
-                            <option value="pickup">Mang đi</option>
-                            <option value="dine_in">Ăn tại quán</option>
-                        </select>
-                    </label>
+                    {placeSelector}
 
-                    <label>
-                        Thanh toán
-                        <select
-                            value={paymentMethod}
-                            onChange={(event) =>
-                                setPaymentMethod(
-                                    event.target.value as
-                                        | "cash"
-                                        | "bank_transfer",
-                                )
-                            }
-                        >
-                            <option value="cash">Tiền mặt khi nhận món</option>
-                            {bankTransfer && (
-                                <option value="bank_transfer">
-                                    Chuyển khoản ngân hàng · chờ quán xác nhận
-                                </option>
-                            )}
-                        </select>
-                    </label>
                     {paymentMethod === "bank_transfer" && bankTransfer && (
-                        <div className="transfer-payment">
-                            <Image
-                                src={bankTransfer.qrUrl}
-                                alt="Mã QR chuyển khoản của NHÀ HẠT DẺ"
-                                width={180}
-                                height={180}
-                                unoptimized
-                            />
-                            <p>
-                                Ngân hàng: <b>{bankTransfer.bankName}</b>
-                            </p>
-                            <p>
-                                Số tài khoản: <b>{bankTransfer.accountNumber}</b>
-                            </p>
-                            <p>
-                                Chủ tài khoản:{" "}
-                                <b>{bankTransfer.accountHolder}</b>
-                            </p>
-                            <small>
-                                QR đã được cửa hàng xác minh. Đơn hàng vẫn chờ
-                                đối soát sau khi đặt.
-                            </small>
-                        </div>
+                        <p className="muted">Sau khi gửi đơn, hệ thống sẽ hiển thị QR với đúng số tiền và nội dung thanh toán của đơn.</p>
                     )}
                     <label>
                         Ghi chú
@@ -461,7 +428,7 @@ export default function OnlineCheckout({
                         type="submit"
                         disabled={busy || unavailable || !lines.length}
                     >
-                        {busy ? "Đang gửi…" : "Gửi đơn đến quán"}
+                        {busy ? "Đang gửi…" : fulfillment === "pickup" && bankTransfer ? "Gửi đơn và thanh toán" : fulfillment === "pickup" ? "Gửi đơn · thanh toán khi nhận" : "Gửi đơn đến quán"}
                     </button>
                     <small>
                         Họ tên là thông tin bắt buộc; nếu ăn tại quán, hãy chọn
