@@ -1170,9 +1170,8 @@ export default function Storefront({
                         </h2>
                     </div>
                     <p className="section-note">
-                        Dùng mã đơn và token bí mật được cấp sau khi gửi đơn.
-                        Chỉ người có đủ hai thông tin này mới xem được trạng
-                        thái.
+                        Chỉ cần token bí mật được cấp sau khi gửi đơn để xem
+                        trạng thái. Hãy giữ token riêng tư.
                     </p>
                 </div>
                 <OrderTracker receipt={orderReceipt} />

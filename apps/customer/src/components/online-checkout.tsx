@@ -8,7 +8,6 @@ import type { PublicCatalog } from "@/lib/catalog";
 import {
     clearOrderIdempotencyKey,
     getOrCreateOrderIdempotencyKey,
-    isValidOrderLookupInput,
 } from "@/lib/order-lookup";
 import type { BankTransferDetails } from "@/components/storefront";
 
@@ -481,9 +480,6 @@ export function OrderTracker({
 }
 
 function OrderTrackerForm({ receipt }: { receipt: OnlineOrderReceipt | null }) {
-    const [trackingNumber, setTrackingNumber] = useState(() =>
-        receipt ? String(receipt.order_number) : "",
-    );
     const [trackingToken, setTrackingToken] = useState(
         () => receipt?.tracking_token ?? "",
     );
@@ -495,12 +491,7 @@ function OrderTrackerForm({ receipt }: { receipt: OnlineOrderReceipt | null }) {
         event.preventDefault();
         setTracking(null);
         setTrackingError("");
-        if (
-            !isValidOrderLookupInput(
-                trackingNumber.trim(),
-                trackingToken.trim(),
-            )
-        ) {
+        if (!/^[a-f0-9]{64}$/i.test(trackingToken.trim())) {
             setTrackingError("Không tìm thấy đơn với thông tin tra cứu này.");
             return;
         }
@@ -510,7 +501,6 @@ function OrderTrackerForm({ receipt }: { receipt: OnlineOrderReceipt | null }) {
                 await createSupabaseBrowserClient().rpc(
                     "get_public_order_status",
                     {
-                        p_order_number: trackingNumber.trim(),
                         p_tracking_token: trackingToken.trim(),
                     },
                 );
@@ -539,20 +529,6 @@ function OrderTrackerForm({ receipt }: { receipt: OnlineOrderReceipt | null }) {
         <div className="order-tracker">
             <form className="tracking-form" onSubmit={lookup}>
                 <strong>Tra cứu đơn hàng</strong>
-                <label>
-                    Mã đơn
-                    <input
-                        inputMode="numeric"
-                        pattern="[0-9]{1,19}"
-                        value={trackingNumber}
-                        onChange={(event) => {
-                            setTrackingNumber(event.target.value);
-                            setTrackingError("");
-                        }}
-                        required
-                        autoComplete="off"
-                    />
-                </label>
                 <label>
                     Token tra cứu
                     <input
@@ -592,7 +568,7 @@ function OrderTrackerForm({ receipt }: { receipt: OnlineOrderReceipt | null }) {
                     role="status"
                     aria-live="polite"
                 >
-                    <h3>Đơn #{trackingNumber}</h3>
+                    <h3>Thông tin đơn hàng</h3>
                     <p>
                         {tracking.fulfillment === "dine_in"
                             ? "Dùng tại quán"
