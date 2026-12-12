@@ -116,7 +116,7 @@ export default function OnlineCheckout({
                 key: idempotencyKey,
             };
             const supabase = createSupabaseBrowserClient();
-            const { data: result, error: rpcError } = await supabase.rpc(
+            let { data: result, error: rpcError } = await supabase.rpc(
                 "place_online_order",
                 {
                     p_items: items,
@@ -139,6 +139,30 @@ export default function OnlineCheckout({
                         fulfillment === "dine_in" ? tableQr?.token : null,
                 },
             );
+            // During the Production schema rollout, the older RPC accepts an
+            // optional p_table_id instead of the new QR token argument. Keep
+            // pickup orders working on that schema; dine-in still requires
+            // the QR-secured migration and must fail closed.
+            if (rpcError && fulfillment === "pickup" && rpcError.code === "PGRST202") {
+                ({ data: result, error: rpcError } = await supabase.rpc(
+                    "place_online_order",
+                    {
+                        p_items: items,
+                        p_fulfillment: fulfillment,
+                        p_guest_name: String(data.get("guest_name") ?? ""),
+                        p_guest_phone: String(data.get("guest_phone") ?? "").trim(),
+                        p_guest_email: String(data.get("guest_email") ?? "") || null,
+                        p_payment_method: paymentMethod,
+                        p_idempotency_key: idempotencyKey,
+                        p_note: String(data.get("note") ?? "") || null,
+                        p_bank_settings_version:
+                            paymentMethod === "bank_transfer"
+                                ? bankTransfer?.configVersion
+                                : null,
+                        p_table_id: null,
+                    },
+                ));
+            }
             if (rpcError)
                 throw new Error(
                     "Backend chưa nhận được đơn. Kiểm tra giờ nhận đơn, giá, lựa chọn, bàn và tồn kho rồi thử lại.",
