@@ -196,9 +196,18 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
                         <form action={saveVariant} className="catalog-variant-price">
                           <input type="hidden" name="id" value={variant.id} />
                           <input type="hidden" name="product" value={product.id} />
+                          <input type="hidden" name="name" value={variant.name} />
                           <input type="hidden" name="active" value={String(variant.is_active)} />
-                          <label>{variant.name}<input name="price" type="number" min="0" step="1" defaultValue={variant.price_vnd} /></label>
+                          <label aria-label={`Giá bán ${variant.name}`}><span className="catalog-variant-name">{variant.name.trim().toLocaleLowerCase("vi") === "mặc định" ? "" : variant.name}</span><input name="price" type="number" min="0" step="1" defaultValue={variant.price_vnd} /></label>
                           <button className="button tiny secondary">Lưu giá</button>
+                        </form>
+                        <form action={saveVariant} className="catalog-variant-status">
+                          <input type="hidden" name="id" value={variant.id} />
+                          <input type="hidden" name="product" value={product.id} />
+                          <input type="hidden" name="name" value={variant.name} />
+                          <input type="hidden" name="price" value={variant.price_vnd} />
+                          <input type="hidden" name="active" value={String(!variant.is_active)} />
+                          <button className={`status-pill catalog-status-toggle ${variant.is_active ? "active" : "paused"}`} aria-label={variant.is_active ? `Ẩn phiên bản ${variant.name}` : `Bật phiên bản ${variant.name}`}>{variant.is_active ? "Phiên bản đang bán" : "Bật phiên bản"}</button>
                         </form>
                         <form action={updateVariantAvailability}>
                           <input type="hidden" name="id" value={variant.id} />

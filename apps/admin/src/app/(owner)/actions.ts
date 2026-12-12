@@ -59,7 +59,7 @@ export async function createProduct(f:FormData){
  if(!name||name.length>120||!slug||!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)||!priceText||!Number.isSafeInteger(price)||price<0)done("/catalog","Nhập tên, slug hợp lệ và giá VND không âm.");
  const {data,error}=await db.from("products").insert({name,slug,category_id:v(f,"category")||null,is_active:false}).select("id").single();
  if(error||!data)done("/catalog","Không tạo được sản phẩm. Kiểm tra danh mục/slug và schema.");
- const {error:variantError}=await db.from("product_variants").insert({product_id:data.id,name:v(f,"variant")||"Mặc định",price_vnd:price,is_active:false,sort_order:0});
+ const {error:variantError}=await db.from("product_variants").insert({product_id:data.id,name:v(f,"variant")||"Mặc định",price_vnd:price,is_active:true,sort_order:0});
  if(variantError){await db.from("products").delete().eq("id",data.id);done("/catalog","Không tạo được phiên bản giá; sản phẩm nháp đã được dọn.");}
  if(image){
   const imagePath=await uploadProductImage(db,data.id,image);
