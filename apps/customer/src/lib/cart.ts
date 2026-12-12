@@ -71,7 +71,7 @@ export function currentUnitPrice(
   if (product.isCombo) return product.comboPriceVnd;
   if (!validateOptionSelection(product, optionIds).valid) return null;
   const variant = product.variants.find((item) => item.id === variantId);
-  if (!variant) return null;
+  if (!variant || !variant.isAvailable) return null;
   const allowedOptions = product.optionGroups.flatMap((group) => group.options);
   let total = variant.priceVnd;
   for (const id of optionIds) {
@@ -112,7 +112,7 @@ export function validateOptionSelection(
 export function canConfigureProduct(product: CatalogProduct): boolean {
   return product.isCombo
     ? product.comboPriceVnd !== null && !product.comboHasSelectableItems
-    : product.variants.length > 0;
+    : product.variants.some((variant) => variant.isAvailable);
 }
 
 export type CartLineReconciliation =

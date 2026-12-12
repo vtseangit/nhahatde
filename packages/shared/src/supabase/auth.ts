@@ -1,28 +1,39 @@
 import "server-only";
 import { redirect } from "next/navigation";
 import { createSupabaseServerClient } from "./server";
-
-export type StoreOwner = { id: string; email: string | null };
-export type OwnerAccess =
-  | { status: "owner"; owner: StoreOwner }
-  | { status: "unauthenticated" }
-  | { status: "forbidden" }
-  | { status: "unavailable" };
+import { classifyOwnerProfile, ownerAccessRedirectPath, type OwnerAccess } from "./owner-access";
+export type { OwnerAccess, StoreOwner } from "./owner-access";
+export { ownerAccessRedirectPath } from "./owner-access";
 
 /** Verify the session and database-backed owner role under RLS. */
 export async function getStoreOwnerAccess(): Promise<OwnerAccess> {
+  let supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>;
   try {
-    const supabase = await createSupabaseServerClient();
-    const { data: { user }, error: userError } = await supabase.auth.getUser();
-    if (userError) return { status: "unavailable" };
-    if (!user) return { status: "unauthenticated" };
+    supabase = await createSupabaseServerClient();
+  } catch {
+    return { status: "unavailable", reason: "configuration" };
+  }
+
+  let user: Awaited<ReturnType<typeof supabase.auth.getUser>>["data"]["user"];
+  try {
+    const result = await supabase.auth.getUser();
+    if (result.error) return { status: "unavailable", reason: "auth_service" };
+    user = result.data.user;
+  } catch {
+    return { status: "unavailable", reason: "auth_service" };
+  }
+  if (!user) return { status: "unauthenticated" };
+
+  try {
     const { data: profile, error } = await supabase
       .from("profiles").select("role").eq("id", user.id).maybeSingle();
-    if (error) return { status: "unavailable" };
-    if (profile?.role !== "owner") return { status: "forbidden" };
+    if (error) return { status: "unavailable", reason: "profile_lookup" };
+    const profileAccess = classifyOwnerProfile(profile);
+    if (profileAccess === "needs_setup") return { status: "needs_setup", reason: "missing_profile" };
+    if (profileAccess === "forbidden") return { status: "forbidden" };
     return { status: "owner", owner: { id: user.id, email: user.email ?? null } };
   } catch {
-    return { status: "unavailable" };
+    return { status: "unavailable", reason: "profile_lookup" };
   }
 }
 
@@ -34,8 +45,6 @@ export async function getStoreOwner() {
 /** Use at each server data-access boundary, in addition to RLS and route guards. */
 export async function getStoreOwnerClient() {
   const access = await getStoreOwnerAccess();
-  if (access.status === "unauthenticated") redirect("/login");
-  if (access.status === "forbidden") redirect("/unauthorized");
-  if (access.status === "unavailable") redirect("/setup-required");
+  if (access.status !== "owner") redirect(ownerAccessRedirectPath(access));
   return createSupabaseServerClient();
 }

@@ -1,34 +1,118 @@
 import { getStoreOwnerClient } from "@nha-hat-de/shared/supabase/auth";
-import { confirmBankTransfer,transitionOrder } from "../actions";
-import { ErrorNotice,EmptyState,PageHeading,Panel,formatVnd,dateTime,statusLabel } from "../components";
+import { confirmBankTransfer, confirmCashPayment, transitionOrder } from "../actions";
+import OrdersAutoRefresh from "./orders-auto-refresh";
+import { ErrorNotice, EmptyState, PageHeading, Panel, formatVnd, dateTime, statusLabel } from "../components";
 
-const next:Record<string,string[]>={placed:["accepted","cancelled"],accepted:["preparing","cancelled"],preparing:["ready","cancelled"],ready:["completed"]};
+const next: Record<string, string[]> = {
+  placed: ["accepted", "cancelled"],
+  accepted: ["preparing", "cancelled"],
+  preparing: ["ready", "cancelled"],
+  ready: ["completed"],
+};
 
-export default async function OrdersPage({searchParams}:{searchParams:Promise<{error?:string}>}) {
-  const {error}=await searchParams;
-  const db=await getStoreOwnerClient();
-  const {data,error:dbError}=await db.from("orders").select("id,order_number,channel,fulfillment,status,total_vnd,created_at,guest_name,guest_phone,note,payments(id,method,status,amount_vnd,bank_transfer_snapshot)").order("created_at",{ascending:false}).limit(100);
+type OrderItemRow = { order_id: string; item_snapshot: unknown; quantity: number; unit_price_vnd: number; selected_options: unknown };
+type OrderEventRow = { order_id: string; from_status: string | null; to_status: string; note: string | null; created_at: string };
+type TableLinkRow = { session_id: string; dining_tables: { name: string } | { name: string }[] | null };
+
+export default async function OrdersPage({ searchParams }: { searchParams: Promise<{ error?: string; status?: string; from?: string; to?: string; page?: string }> }) {
+  const { error, status, from, to, page: rawPage } = await searchParams;
+  const pageSize=100, page=Math.max(0,Math.min(10000,Number.isInteger(Number(rawPage))?Number(rawPage):0));
+  const db = await getStoreOwnerClient();
+  let orderQuery = db
+    .from("orders")
+    .select("id,order_number,channel,fulfillment,status,total_vnd,created_at,guest_name,guest_phone,guest_email,note,table_session_id,payments(id,method,status,amount_vnd,bank_transfer_snapshot)")
+    .order("created_at", { ascending: false });
+  if(status&&["placed","accepted","preparing","ready","completed","cancelled"].includes(status))orderQuery=orderQuery.eq("status",status as never);
+  if(from&&/^\d{4}-\d{2}-\d{2}$/.test(from))orderQuery=orderQuery.gte("created_at",`${from}T00:00:00+07:00`);
+  if(to&&/^\d{4}-\d{2}-\d{2}$/.test(to)){const inclusiveEnd=new Date(`${to}T00:00:00+07:00`);if(Number.isFinite(inclusiveEnd.getTime())){inclusiveEnd.setUTCDate(inclusiveEnd.getUTCDate()+1);orderQuery=orderQuery.lt("created_at",inclusiveEnd.toISOString());}}
+  const { data: orders, error: dbError } = await orderQuery.range(page*pageSize,page*pageSize+pageSize-1);
+  const ids = orders?.map((order) => order.id) ?? [];
+  const sessionIds = [...new Set(orders?.map((order) => order.table_session_id).filter(Boolean) ?? [])];
+  const [itemsResult, eventsResult, tableLinksResult] = ids.length
+    ? await Promise.all([
+        db.from("order_items").select("order_id,item_snapshot,quantity,unit_price_vnd,selected_options").in("order_id", ids),
+        db.from("order_status_events").select("order_id,from_status,to_status,note,created_at").in("order_id", ids).order("created_at", { ascending: true }),
+        sessionIds.length
+          ? db.from("table_session_tables").select("session_id,dining_tables(name)").in("session_id", sessionIds).is("unlinked_at", null)
+          : Promise.resolve({ data: [], error: null }),
+      ])
+    : [
+        { data: [], error: null },
+        { data: [], error: null },
+        { data: [], error: null },
+      ];
+
+  const itemsByOrder = new Map<string, OrderItemRow[]>();
+  for (const item of (itemsResult.data ?? []) as OrderItemRow[]) {
+    const rows = itemsByOrder.get(item.order_id) ?? [];
+    rows.push(item);
+    itemsByOrder.set(item.order_id, rows);
+  }
+  const eventsByOrder = new Map<string, OrderEventRow[]>();
+  for (const event of (eventsResult.data ?? []) as OrderEventRow[]) {
+    const rows = eventsByOrder.get(event.order_id) ?? [];
+    rows.push(event);
+    eventsByOrder.set(event.order_id, rows);
+  }
+  const tablesBySession = new Map<string, string[]>();
+  for (const link of (tableLinksResult.data ?? []) as TableLinkRow[]) {
+    const relation = link.dining_tables;
+    const table = Array.isArray(relation) ? relation[0] : relation;
+    if (!table?.name) continue;
+    const names = tablesBySession.get(link.session_id) ?? [];
+    names.push(table.name);
+    tablesBySession.set(link.session_id, names);
+  }
 
   return <>
-    <PageHeading eyebrow="VẬN HÀNH" title="Đơn hàng" description="Cập nhật trạng thái đơn qua state machine; Owner tự đối soát chuyển khoản."/>
-    <ErrorNotice message={error}/>
-    <Panel title="Đơn hàng gần nhất" detail="Tối đa 100 · chuyển khoản chỉ được ghi nhận sau khi Owner đối soát">
-      {dbError?<p className="notice error">Không tải được đơn. Kiểm tra migration và quyền Owner.</p>:!data?.length?<EmptyState title="Chưa có đơn hàng" detail="Các đơn thật sẽ xuất hiện khi được backend tạo."/>:<div className="table-scroll"><table><thead><tr><th>Đơn</th><th>Khách</th><th>Loại</th><th>Trạng thái</th><th>Thanh toán</th><th>Ngày tạo</th><th>Tổng</th><th>Thao tác</th></tr></thead><tbody>{data.map(o=>{
-        const payment=o.payments?.[0];
-        return <tr key={o.id}>
-          <td><b>#{o.order_number}</b><small>{o.channel.toUpperCase()} · {o.fulfillment}</small></td>
-          <td>{o.guest_name??"Khách tại quầy"}<small>{o.guest_phone??"—"}</small></td>
-          <td>{o.channel==="pos"?"Tại quán":"Online"}</td>
-          <td><span className="status-pill">{statusLabel(o.status)}</span></td>
-          <td>{payment?<><span className="status-pill">{statusLabel(payment.status)}</span><small>{payment.method==="bank_transfer"?"Chuyển khoản":"Tiền mặt"} · {formatVnd(payment.amount_vnd)}</small>{payment.method==="bank_transfer"&&(payment.bank_transfer_snapshot?<small>Người nhận lúc đặt: {payment.bank_transfer_snapshot.bank_name} · {payment.bank_transfer_snapshot.account_number} · {payment.bank_transfer_snapshot.account_holder} · <a href={db.storage.from("payment-qr").getPublicUrl(payment.bank_transfer_snapshot.qr_path).data.publicUrl} target="_blank" rel="noreferrer">QR đã lưu</a></small>:<small>Đơn cũ chưa có snapshot người nhận trong hệ thống.</small>)}</>:"—"}</td>
-          <td>{dateTime(o.created_at)}</td>
-          <td>{formatVnd(o.total_vnd)}</td>
-          <td><div className="stack-form">
-            {payment?.method==="bank_transfer"&&payment.status==="pending"?<form action={confirmBankTransfer}><input type="hidden" name="payment_id" value={payment.id}/><button className="button tiny">Xác nhận đã nhận tiền</button></form>:null}
-            {next[o.status]?.length?<form action={transitionOrder} className="inline-form"><input type="hidden" name="id" value={o.id}/><select name="status" aria-label="Trạng thái mới">{next[o.status].map(s=><option key={s} value={s}>{statusLabel(s)}</option>)}</select><button className="button tiny">Cập nhật đơn</button></form>:!payment||payment.status!=="pending"?<span className="muted">Kết thúc</span>:null}
-          </div></td>
-        </tr>;
-      })}</tbody></table></div>}
+    <PageHeading eyebrow="VẬN HÀNH" title="Đơn hàng" description="Xem chi tiết món, xử lý đơn và xác nhận thanh toán sau khi đã nhận tiền." />
+    <ErrorNotice message={error} />
+    <OrdersAutoRefresh />
+    {itemsResult.error || eventsResult.error || tableLinksResult.error ? <p className="notice warning">Một phần chi tiết đơn hoặc lịch sử chưa tải được. Hãy kiểm tra quyền và quan hệ database.</p> : null}
+    <Panel title="Đơn hàng" detail="Lọc theo trạng thái và ngày tạo; mỗi trang hiển thị tối đa 100 đơn. Thanh toán chỉ xác nhận sau khi nhận tiền.">
+      <form method="get" className="form-row"><label>Trạng thái<select name="status" defaultValue={status??""}><option value="">Tất cả</option>{["placed","accepted","preparing","ready","completed","cancelled"].map(s=><option key={s} value={s}>{statusLabel(s)}</option>)}</select></label><label>Từ ngày<input type="date" name="from" defaultValue={from}/></label><label>Đến ngày (bao gồm)<input type="date" name="to" defaultValue={to}/></label><button className="button secondary tiny">Lọc</button></form>
+      {dbError ? <p className="notice error">Không tải được đơn. Kiểm tra migration và quyền Owner.</p> : !orders?.length ? <EmptyState title="Chưa có đơn hàng" detail="Các đơn thật sẽ xuất hiện khi được backend tạo." /> : <div className="table-scroll"><table>
+        <thead><tr><th>Đơn / món</th><th>Khách</th><th>Phục vụ</th><th>Trạng thái</th><th>Thanh toán</th><th>Ngày tạo</th><th>Tổng</th><th>Thao tác</th></tr></thead>
+        <tbody>{orders.map((order) => {
+          const payment = order.payments?.[0];
+          const orderItems = itemsByOrder.get(order.id) ?? [];
+          const statusEvents = eventsByOrder.get(order.id) ?? [];
+          const tableNames = order.table_session_id ? tablesBySession.get(order.table_session_id) ?? [] : [];
+          return <tr key={order.id}>
+            <td>
+              <b>#{order.order_number}</b><small>{order.channel.toUpperCase()}</small>
+              <details><summary>{orderItems.length} dòng món</summary>
+                {orderItems.map((item, index) => {
+                  const snapshot = item.item_snapshot as { product_name?: string; variant_name?: string; combo_components?: { variant_name?: string; quantity?: number }[] };
+                  const options = Array.isArray(item.selected_options) ? item.selected_options as { name?: string; price_delta_vnd?: number }[] : [];
+                  return <div key={`${order.id}-item-${index}`} className="order-item-detail">
+                    <b>{snapshot.product_name ?? "Món trong đơn"}</b>{snapshot.variant_name ? ` · ${snapshot.variant_name}` : ""}
+                    <small>{item.quantity} × {formatVnd(item.unit_price_vnd)} = {formatVnd(Number(item.unit_price_vnd) * item.quantity)}</small>
+                    {options.length ? <small>Tùy chọn: {options.map((option) => `${option.name ?? "Lựa chọn"}${option.price_delta_vnd ? ` (+${formatVnd(option.price_delta_vnd)})` : ""}`).join(", ")}</small> : null}
+                    {snapshot.combo_components?.length ? <small>Thành phần: {snapshot.combo_components.map((part) => `${part.variant_name ?? "Món"} × ${part.quantity ?? 1}`).join(", ")}</small> : null}
+                  </div>;
+                })}
+                {order.note ? <p>Ghi chú khách: {order.note}</p> : null}
+                {statusEvents.length ? <details><summary>Lịch sử trạng thái</summary><ul>{statusEvents.map((event, index) => <li key={`${order.id}-event-${index}`}>
+                  {dateTime(event.created_at)} · {event.from_status ? `${statusLabel(event.from_status)} → ` : ""}{statusLabel(event.to_status)}{event.note ? ` · ${event.note}` : ""}
+                </li>)}</ul></details> : null}
+              </details>
+            </td>
+            <td>{order.guest_name ?? "Khách không cung cấp tên"}<small>{order.guest_phone ?? "Không cung cấp số điện thoại"}</small>{order.guest_email&&<small>{order.guest_email}</small>}</td>
+            <td>{order.fulfillment === "dine_in" ? <><b>Dùng tại quán</b><small>{tableNames.length ? tableNames.join(", ") : "Chưa gắn bàn"}</small></> : <b>Mang đi</b>}</td>
+            <td><span className="status-pill">{statusLabel(order.status)}</span></td>
+            <td>{payment ? <><span className="status-pill">{statusLabel(payment.status)}</span><small>{payment.method === "bank_transfer" ? "Chuyển khoản" : "Tiền mặt"} · {formatVnd(payment.amount_vnd)}</small>{payment.method === "bank_transfer" && payment.bank_transfer_snapshot ? <small>Người nhận lúc đặt: {payment.bank_transfer_snapshot.bank_name} · {payment.bank_transfer_snapshot.account_number} · {payment.bank_transfer_snapshot.account_holder} · <a href={db.storage.from("payment-qr").getPublicUrl(payment.bank_transfer_snapshot.qr_path).data.publicUrl} target="_blank" rel="noreferrer">QR đã lưu</a></small> : null}{payment.method === "bank_transfer" && !payment.bank_transfer_snapshot ? <small>Đơn cũ chưa có snapshot người nhận.</small> : null}</> : "—"}</td>
+            <td>{dateTime(order.created_at)}</td>
+            <td>{formatVnd(order.total_vnd)}</td>
+            <td><div className="stack-form">
+              {payment?.method === "bank_transfer" && payment.status === "pending" ? <form action={confirmBankTransfer}><input type="hidden" name="payment_id" value={payment.id} /><button className="button tiny">Xác nhận đã nhận chuyển khoản</button></form> : null}
+              {payment?.method === "cash" && payment.status === "pending" ? <form action={confirmCashPayment}><input type="hidden" name="payment_id" value={payment.id} /><button className="button tiny">Xác nhận đã thu tiền mặt</button></form> : null}
+              {next[order.status]?.length ? <form action={transitionOrder} className="inline-form"><input type="hidden" name="id" value={order.id} /><select name="status" aria-label="Trạng thái mới">{next[order.status].map((status) => <option key={status} value={status}>{statusLabel(status)}</option>)}</select><input name="note" aria-label="Ghi chú trạng thái hoặc lý do hủy" placeholder="Lý do hủy (bắt buộc khi hủy)" maxLength={500} /><button className="button tiny">Cập nhật đơn</button></form> : null}
+            </div></td>
+          </tr>;
+        })}</tbody>
+      </table></div>}
+      <div className="inline-form"><a className="button secondary tiny" aria-disabled={page===0} href={`?status=${encodeURIComponent(status??"")}&from=${encodeURIComponent(from??"")}&to=${encodeURIComponent(to??"")}&page=${Math.max(0,page-1)}`}>Đơn mới hơn</a><span>Trang {page+1} · {orders?.length??0} đơn</span><a className="button secondary tiny" aria-disabled={(orders?.length??0)<pageSize} href={`?status=${encodeURIComponent(status??"")}&from=${encodeURIComponent(from??"")}&to=${encodeURIComponent(to??"")}&page=${page+1}`}>Đơn cũ hơn</a></div>
     </Panel>
   </>;
 }

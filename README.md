@@ -52,4 +52,14 @@ packages/
   shared/     # Shared types, schema helper và utilities
 ```
 
-Chưa cấu hình dịch vụ ngoài, cơ sở dữ liệu hay nghiệp vụ sản phẩm.
+## Supabase và môi trường
+
+Source tích hợp Supabase Auth, Postgres/RLS, Storage và RPC. Chỉ cấu hình tên biến sau trong môi trường triển khai; không ghi giá trị vào tài liệu hoặc Git:
+
+- `NEXT_PUBLIC_SUPABASE_URL`
+- `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+- `NEXT_PUBLIC_CUSTOMER_SITE_URL` (Admin, dùng để tạo QR bàn; ví dụ `https://nhahatde.vercel.app`)
+
+Local database/test dùng Supabase CLI theo `supabase/config.toml`. Migration trong repo là trạng thái source, không phải bằng chứng đã áp dụng lên hosted project. Xem `docs/supabase-deployment-runbook.md` và `docs/production-launch-checklist.md` trước khi triển khai.
+
+Đơn online chỉ hoạt động khi Owner cấu hình cửa hàng, giờ, menu/giá và bật nhận đơn. Chuyển khoản cần cấu hình QR/ngân hàng hợp lệ riêng. Tồn kho cơ bản là Owner đánh dấu phiên bản còn bán/hết hàng; recipe và inventory ledger là tùy chọn và không có số dư giả được khởi tạo.

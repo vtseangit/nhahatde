@@ -27,6 +27,7 @@ export type CatalogVariant = {
   name: string;
   priceVnd: number;
   sortOrder: number;
+  isAvailable: boolean;
 };
 
 export type ComboComponent = { productName:string; variantName:string; quantity:number };
@@ -62,7 +63,7 @@ type ProductRow = {
   image_path: string | null;
   is_combo: boolean;
 };
-type VariantRow = { id: string; product_id: string; name: string; price_vnd: number | string; sort_order: number };
+type VariantRow = { id: string; product_id: string; name: string; price_vnd: number | string; sort_order: number; is_available: boolean };
 type LinkRow = { product_id: string; option_group_id: string; sort_order: number };
 type GroupRow = {
   id: string;
@@ -135,9 +136,10 @@ export async function loadPublicCatalog(): Promise<PublicCatalog> {
     standardProductIds.length
       ? supabase
           .from("product_variants")
-          .select("id,product_id,name,price_vnd,sort_order")
+          .select("id,product_id,name,price_vnd,sort_order,is_available")
           .in("product_id", standardProductIds)
           .eq("is_active", true)
+          .eq("is_available", true)
           .order("sort_order")
           .returns<VariantRow[]>()
       : Promise.resolve({ data: [] as VariantRow[], error: null }),
@@ -205,6 +207,7 @@ export async function loadPublicCatalog(): Promise<PublicCatalog> {
       name: variant.name,
       priceVnd: Number(variant.price_vnd),
       sortOrder: variant.sort_order,
+      isAvailable: variant.is_available,
     });
     variantsByProduct.set(variant.product_id, list);
   }
@@ -277,6 +280,6 @@ export async function loadPublicCatalog(): Promise<PublicCatalog> {
       variants: variantsByProduct.get(product.id) ?? [],
       optionGroups: groupsByProduct.get(product.id) ?? [],
       comboComponents:comboComponentsById.get(product.id)??[],
-    })),
+    })).filter((product) => product.isCombo ? product.comboPriceVnd !== null && !product.comboHasSelectableItems : product.variants.length > 0),
   };
 }

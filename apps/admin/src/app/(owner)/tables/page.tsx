@@ -1,12 +1,13 @@
 import { getStoreOwnerClient } from "@nha-hat-de/shared/supabase/auth";
-import { mergeTableSessions, moveTableSession, openTableSession, splitTableSession, transitionSession } from "../actions";
+import { createDiningTable, mergeTableSessions, moveTableSession, openTableSession, splitTableSession, transitionSession, updateDiningTable } from "../actions";
 import { EmptyState, ErrorNotice, PageHeading, Panel, dateTime, statusLabel } from "../components";
+import { TableQrManager } from "./table-qr-manager";
 
 export default async function TablesPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const { error } = await searchParams;
   const db = await getStoreOwnerClient();
   const [{ data: tables, error: tableError }, { data: sessions, error: sessionError }] = await Promise.all([
-    db.from("dining_tables").select("id,name,capacity,is_active").order("name"),
+    db.from("dining_tables").select("id,name,capacity,is_active,qr_token_created_at,qr_token_revoked_at").order("name"),
     db.from("table_sessions").select("id,status,opened_at,table_session_tables(table_id,unlinked_at,dining_tables(name))").in("status", ["open", "closing"]).order("opened_at"),
   ]);
   const activeSessions = sessions ?? [];
@@ -20,7 +21,9 @@ export default async function TablesPage({ searchParams }: { searchParams: Promi
     <ErrorNotice message={error} />
     <div className="split-grid">
       <Panel title="Danh sách bàn" detail="Mỗi bàn chỉ có thể thuộc một phiên đang hoạt động">
-        {tableError ? <p className="notice error">Không đọc được danh sách bàn.</p> : !tables?.length ? <EmptyState title="Chưa có bàn" detail="Thêm bàn qua dữ liệu được Owner xác nhận." /> : <div className="table-cards">{tables.map((table) => <div className="table-card" key={table.id}><span>♧</span><b>{table.name}</b><small>{table.capacity ? `${table.capacity} chỗ` : "Sức chứa chưa khai báo"}</small><em>{!table.is_active ? "Đã ẩn" : activeTableIds.has(table.id) ? "Đang có khách" : "Sẵn sàng"}</em></div>)}</div>}
+        <form action={createDiningTable} className="form-row"><label>Tên bàn<input name="name" maxLength={80} required placeholder="Tên do Owner xác nhận" /></label><label>Sức chứa (tùy chọn)<input name="capacity" type="number" min="1" max="500" step="1" /></label><button className="button primary">Thêm bàn</button></form>
+        {tableError ? <p className="notice error">Không đọc được danh sách bàn.</p> : !tables?.length ? <EmptyState title="Chưa có bàn" detail="Tạo bàn theo số lượng thực tế của cửa hàng." /> : <div className="table-cards">{tables.map((table) => <article className="table-card" key={table.id}><span aria-hidden="true">♧</span><b>{table.name}</b><small>{table.capacity ? `${table.capacity} chỗ` : "Sức chứa chưa khai báo"}</small><em>{!table.is_active ? "Đã tắt" : activeTableIds.has(table.id) ? "Đang có khách" : "Sẵn sàng"}</em><TableQrManager tableId={table.id} tableName={table.name} issuedAt={table.qr_token_created_at??null} revokedAt={table.qr_token_revoked_at??null}/><form action={updateDiningTable} className="stack-form"><input type="hidden" name="id" value={table.id} /><label>Tên bàn<input name="name" maxLength={80} required defaultValue={table.name} /></label><label>Sức chứa<input name="capacity" type="number" min="1" max="500" step="1" defaultValue={table.capacity ?? ""} /></label><label>Trạng thái<select name="active" defaultValue={String(table.is_active)}><option value="true">Đang hoạt động</option><option value="false">Đã tắt</option></select></label><button className="button secondary tiny">Lưu thông tin bàn</button></form></article>)}</div>}
+
       </Panel>
       <Panel title="Mở phiên bàn" detail="Có thể gộp tối đa 8 bàn vào một phiên">
         {!availableTables.length ? <p className="muted">Không có bàn hoạt động nào đang trống.</p> : <form action={openTableSession} className="stack-form"><label>Chọn bàn<select name="table_ids" multiple size={Math.min(availableTables.length, 6)} required>{availableTables.map((table) => <option key={table.id} value={table.id}>{table.name}</option>)}</select></label><label>Ghi chú<input name="note" maxLength={500}/></label><button className="button primary">Mở phiên</button></form>}

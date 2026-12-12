@@ -4,10 +4,13 @@ This runbook does not apply anything automatically. The repository contains prop
 
 ## What is known
 
-- Local migrations run in filename order from `20261210000100_initial_store_schema.sql` through `20261211000800_storefront_operational_settings.sql`. The full ordered list is in the Apply section below.
+- Local migrations run in filename order. The Dashboard Apply list below is historical; the current local chain includes `...00900` through `...01200` and is listed below. The Free staging project `fhrzlhgmbhwyjhneiosj` was manually initialized through SQL Editor with migrations 001–012. SQL Editor execution did not populate `supabase_migrations.schema_migrations`; do not use `supabase db push` or replay these files against this staging schema until a proper migration baseline is established.
+- Production project `gzskvmhgillocxzifjxb` was read-only checked on 2026-12-11. Its migration ledger ends at `20261211000900`; migrations 010–012 are not applied. Production `profiles` has RLS enabled, the expected owner/self-select policies, and zero rows. Keep Production unchanged until a backup/recovery point and a reviewed release plan are available.
+- Staging pgTAP suites ran after migration 012: workflow 68/68 and security 53/53. Both suites end with `ROLLBACK`. The checked-in workflow assertions were corrected for anonymous table privileges and test fixture counts; migration 012 restores optional fixed-combo component recipe reservations removed by 011.
+- Before a hosted release, reconcile exact hashes, migration history and schema for every proposed migration. Stop on unexpected history or schema.
 - A previous read-only catalog request returned `PGRST205`. That says PostgREST could not resolve the requested relation from its current schema cache. It does not tell us whether the SQL migration ran.
 - Hosted migration history, PostgreSQL objects, grants/RLS, and RPC behavior remain unverified until checked against the project.
-- Online ordering is seeded closed. It needs Owner configuration, active recipes, canonical inventory and stock before checkout can succeed.
+- Online ordering is seeded closed. BASIC checkout requires configured store contact, hours, active products and prices. Recipes and counted ingredient inventory are optional; transfer checkout additionally requires a verified receiving account and QR.
 
 ## Before applying
 
@@ -34,7 +37,7 @@ If application tables already exist but the migration history is absent, **do no
 
 ## Apply in the Dashboard
 
-For a new, empty project only, after confirming the project ref and backup, open SQL Editor and run the complete contents of one file at a time, in this order:
+For a new, empty project only, after confirming the project ref and backup, open SQL Editor and run the complete contents of one file at a time. The numbered list below is the current local sequence; it is not an instruction to replay migrations against an existing project. Review hashes and actual schema/history first; stop on any discrepancy:
 
 1. `supabase/migrations/20261210000100_initial_store_schema.sql`
 2. `supabase/migrations/20261211000100_order_and_inventory_workflows.sql`
@@ -45,6 +48,10 @@ For a new, empty project only, after confirming the project ref and backup, open
 7. `supabase/migrations/20261211000600_save_product_recipes.sql`
 8. `supabase/migrations/20261211000700_bank_transfer_settings.sql`
 9. `supabase/migrations/20261211000800_storefront_operational_settings.sql`
+10. `supabase/migrations/20261211000900_grant_web_application_access.sql`
+11. `supabase/migrations/20261211001000_secure_table_qr_and_anonymous_checkout.sql`
+12. `supabase/migrations/20261211001100_basic_sellability_and_optional_recipes.sql`
+13. `supabase/migrations/20261211001200_restore_optional_combo_component_recipes.sql`
 
 The initial and workflow migrations are one-time scripts, not rerunnable migrations. Run each exactly once and record its success. Only the catalog seed is conflict-safe to rerun; it uses `ON CONFLICT DO NOTHING` and will not update existing Owner-edited rows.
 
@@ -54,7 +61,7 @@ The seed uses `ON CONFLICT DO NOTHING`, so rerunning it does not replace a price
 
 ## Verify PostgreSQL objects and migration state
 
-The SQL Editor verifies database objects, not PostgREST. After all nine scripts succeed, check:
+The SQL Editor verifies database objects, not PostgREST. On a confirmed empty project, after all thirteen scripts succeed, check:
 
 ```sql
 select to_regclass('public.categories') as categories,
@@ -65,7 +72,7 @@ select to_regclass('public.categories') as categories,
        to_regclass('public.storefront_tables') as public_available_tables;
 
 select to_regprocedure('public.create_pos_order(jsonb,public.fulfillment_type,public.payment_method,text,uuid,text)') as pos_rpc,
-       to_regprocedure('public.place_online_order(jsonb,public.fulfillment_type,text,text,text,public.payment_method,text,text,uuid,uuid)') as online_rpc,
+       to_regprocedure('public.place_online_order(jsonb,public.fulfillment_type,text,text,text,public.payment_method,text,text,uuid,text)') as online_rpc,
        to_regprocedure('public.get_public_order_status(bigint,text)') as tracking_rpc;
 
 select slug, is_active from public.products order by slug;
@@ -135,7 +142,7 @@ The seeded store starts with `is_accepting_orders = false`. After catalog, recip
 1. Confirm Dashboard project ref `gzskvmhgillocxzifjxb`; stop on any mismatch.
 2. Confirm and record the usable backup/PITR restore point timestamp.
 3. Run the preflight `to_regclass` and migration-history queries above. If any application table exists, or prior migration state is unclear, stop and compare the hosted schema before considering a reviewed forward migration.
-4. On a new empty project only, run all nine migrations in the exact order listed above, one at a time. Stop at the first error.
+4. On a new empty project only, run all thirteen migrations in the exact order listed above, one at a time. Stop at the first error. For the existing staging project, these were run manually and no migration ledger exists; do not replay them with the CLI.
 5. Run the post-migration object, menu, RLS and function privilege queries above. Confirm every catalog value against owner-provided source data; do not rely on sample values as business truth.
 6. Run `notify pgrst, 'reload schema';` only after PostgreSQL objects and grants pass. Verify catalog reads from the Customer Website.
 7. Keep online orders disabled until recipe, conversion, opening stock and costs are entered and reviewed. Run SQL workflow tests on a local Supabase stack; never use the hosted project as the test database.

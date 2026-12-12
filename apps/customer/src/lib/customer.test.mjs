@@ -32,7 +32,7 @@ function makeProduct(overrides = {}) {
     comboPriceVnd: null,
     comboHasSelectableItems: false,
     comboComponents: [],
-    variants: [{ id: "variant-1", name: "Mặc định", priceVnd: 42000, sortOrder: 0 }],
+    variants: [{ id: "variant-1", name: "Mặc định", priceVnd: 42000, sortOrder: 0, isAvailable: true }],
     optionGroups: [
       {
         id: "group-1",
@@ -68,6 +68,9 @@ test("cart price includes selected option prices and formats VND", () => {
   const product = makeProduct();
   assert.equal(currentUnitPrice(product, "variant-1", ["option-1", "option-2"]), 54000);
   assert.equal(currentUnitPrice(product, "missing", []), null);
+  const soldOut = makeProduct({ variants: [{ ...product.variants[0], isAvailable: false }] });
+  assert.equal(currentUnitPrice(soldOut, "variant-1", []), null);
+  assert.equal(canConfigureProduct(soldOut), false);
   assert.equal(formatVnd(54000), "54.000 ₫");
 });
 
@@ -100,7 +103,7 @@ test("cart identity distinguishes option choices and stored quantities stay boun
 test("cart detects live price changes and removed variants", () => {
   const oldProduct = makeProduct();
   const oldLine = makeLine(oldProduct);
-  const updatedProduct = makeProduct({ variants: [{ id: "variant-1", name: "Mặc định", priceVnd: 45000, sortOrder: 0 }] });
+  const updatedProduct = makeProduct({ variants: [{ id: "variant-1", name: "Mặc định", priceVnd: 45000, sortOrder: 0, isAvailable: true }] });
   const changed = reconcileCartLine(oldLine, updatedProduct);
   assert.equal(changed.status, "changed");
   if (changed.status === "changed") assert.equal(changed.currentPriceVnd, 45000);
