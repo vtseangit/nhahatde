@@ -466,6 +466,8 @@ button, input, select, textarea { font-family: var(--font-body); }
 .checkout-amount-summary .checkout-amount-summary__total { border-top:1px solid #eddfd1; margin-top:2px; padding-top:10px; color:var(--chestnut-deep); font-weight:800; }
 .checkout-amount-summary .checkout-amount-summary__total strong { color:var(--terracotta); font-family:var(--font-display); font-size:18px; }
 .checkout-amount-summary > small { color:#8f7d6e; font-size:11px; line-height:1.5; }
+.checkout-form__table-choice { margin:4px 0 0; }
+.checkout-form__selected-table { display:block; margin-top:8px; color:#78695d; font-size:12px; }
 @media(max-width:760px) {
   .product-dialog h2 { font-size:26px; line-height:1.2; }
   .product-dialog__content { font-size:14px; }

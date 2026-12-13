@@ -60,6 +60,11 @@ export default function OnlineCheckout({
     bankTransfer,
     fulfillment,
     tableId,
+    tableName,
+    tables,
+    tablesLoading,
+    tablesError,
+    onTableChange,
     tableBalance,
     balanceLoading,
     balanceError,
@@ -72,6 +77,11 @@ export default function OnlineCheckout({
     bankTransfer: BankTransferDetails | null;
     fulfillment: "pickup" | "dine_in";
     tableId: string;
+    tableName: string;
+    tables: { id: string; name: string }[];
+    tablesLoading: boolean;
+    tablesError: string;
+    onTableChange: (tableId: string) => void;
     tableBalance: number | null;
     balanceLoading: boolean;
     balanceError: string;
@@ -339,6 +349,38 @@ export default function OnlineCheckout({
                             ? "Thông tin đơn tại bàn"
                             : "Thông tin đơn mang đi"}
                     </strong>
+                    {fulfillment === "dine_in" && (
+                        <fieldset className="checkout-choice-group checkout-form__table-choice">
+                            <legend>Chọn bàn</legend>
+                            {tablesLoading ? (
+                                <small>Đang tải danh sách bàn…</small>
+                            ) : tablesError ? (
+                                <small role="alert">{tablesError}</small>
+                            ) : tables.length === 0 ? (
+                                <small>Quán chưa có bàn khả dụng.</small>
+                            ) : (
+                                <div className="checkout-table-list">
+                                    {tables.map((table) => (
+                                        <label
+                                            className={`checkout-table-choice${tableId === table.id ? " is-selected" : ""}`}
+                                            key={table.id}
+                                        >
+                                            <input
+                                                type="radio"
+                                                name="checkout_table_id"
+                                                value={table.id}
+                                                checked={tableId === table.id}
+                                                onChange={() => onTableChange(table.id)}
+                                            />
+                                            <span><b>{table.name}</b></span>
+                                            {tableId === table.id && <i aria-hidden="true">✓</i>}
+                                        </label>
+                                    ))}
+                                </div>
+                            )}
+                            {tableName && <small className="checkout-form__selected-table">Đơn sẽ được gửi đến {tableName}.</small>}
+                        </fieldset>
+                    )}
                     <div className="checkout-amount-summary" aria-live="polite">
                         <div>
                             <span>Giỏ món hiện tại</span>
