@@ -1111,7 +1111,6 @@ export default function Storefront({
     return (
         <main className="storefront">
             <header className="site-header">
-                {orderLocationSelector}
                 <a
                     className="brand"
                     href="#top"
@@ -1129,10 +1128,6 @@ export default function Storefront({
                     <a href="#menu">Thực đơn</a>
                     <a href="#about">Về quán</a>
                 </nav>
-                <div className="site-header__actions">
-                    <button className="button button--cart" type="button" onClick={() => setCartOpen(true)} aria-label={`Mở giỏ hàng, ${cartCount} món`}><span aria-hidden="true">♧</span> Giỏ hàng <b>{cartCount}</b></button>
-                    <button className="button button--primary" type="button" onClick={() => setCheckoutOpen(true)}>Thanh toán{unpaidAmountLabel && <span className="checkout-button-amount"> · {unpaidAmountLabel}</span>}</button>
-                </div>
             </header>
 
             <section className="hero" id="top">
@@ -1433,6 +1428,7 @@ export default function Storefront({
                 </aside>
             </div>}
             <div className="order-action-bar" aria-label="Thao tác đặt món">
+                {orderLocationSelector}
                 <button className="button button--cart" type="button" onClick={() => { setCheckoutOpen(false); setCartOpen(true); }}><span aria-hidden="true">♧</span> Giỏ hàng <b>{cartCount}</b></button>
                 <button className="button button--primary" type="button" onClick={() => { setCartOpen(false); setCheckoutOpen(true); }}>Thanh toán <span>{unpaidAmountLabel ? `· ${unpaidAmountLabel}` : cartCount ? `· ${formatVnd(cart.reduce((sum, line) => sum + line.unitPriceVnd * line.quantity, 0))}` : ""}</span></button>
             </div>
