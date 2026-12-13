@@ -3,7 +3,6 @@
 import Image from "next/image";
 import {
     useEffect,
-    useCallback,
     useMemo,
     useRef,
     useState,
@@ -784,7 +783,16 @@ export default function Storefront({
     const [cartOpen, setCartOpen] = useState(false);
     const [checkoutOpen, setCheckoutOpen] = useState(false);
     const [tableUnpaidBalance, setTableUnpaidBalance] = useState<number | null>(null);
-    const [balanceTableId, setBalanceTableId] = useState<string | null>(null);
+    const [fulfillment, setFulfillment] = useState<"pickup" | "dine_in">("pickup");
+    const [tables, setTables] = useState<{ id: string; name: string }[]>([]);
+    const [tablesLoading, setTablesLoading] = useState(true);
+    const [tablesError, setTablesError] = useState("");
+    const [selectedTableId, setSelectedTableId] = useState("");
+    const [locationSelectorOpen, setLocationSelectorOpen] = useState(false);
+    const locationSelectorRef = useRef<HTMLDivElement | null>(null);
+    const [balanceLoading, setBalanceLoading] = useState(false);
+    const [balanceError, setBalanceError] = useState("");
+    const [balanceRefresh, setBalanceRefresh] = useState(0);
     const [orderReceipt, setOrderReceipt] = useState<OnlineOrderReceipt | null>(
         null,
     );
@@ -797,6 +805,93 @@ export default function Storefront({
     } | null>(null);
 
     const [tableQrError, setTableQrError] = useState("");
+
+    useEffect(() => {
+        let active = true;
+        void createSupabaseBrowserClient()
+            .from("storefront_tables")
+            .select("id,name")
+            .order("name")
+            .then(({ data, error }) => {
+                if (!active) return;
+                if (error) {
+                    setTablesError("Chưa tải được danh sách bàn.");
+                    setTables([]);
+                } else {
+                    setTables((data ?? []) as { id: string; name: string }[]);
+                    setTablesError("");
+                }
+                setTablesLoading(false);
+            }, () => {
+                if (!active) return;
+                setTablesError("Chưa tải được danh sách bàn.");
+                setTables([]);
+                setTablesLoading(false);
+            });
+        return () => { active = false; };
+    }, []);
+
+    useEffect(() => {
+        if (!tableQr) return;
+        setFulfillment("dine_in");
+        setSelectedTableId(tableQr.id);
+    }, [tableQr]);
+
+    useEffect(() => {
+        if (fulfillment !== "dine_in" || selectedTableId || !tables.length) return;
+        setSelectedTableId(tableQr?.id && tables.some(table => table.id === tableQr.id)
+            ? tableQr.id
+            : tables[0].id);
+    }, [fulfillment, selectedTableId, tableQr, tables]);
+
+    useEffect(() => {
+        if (fulfillment !== "dine_in" || !selectedTableId) {
+            setTableUnpaidBalance(null);
+            setBalanceLoading(false);
+            setBalanceError("");
+            return;
+        }
+        let active = true;
+        setBalanceLoading(true);
+        setBalanceError("");
+        void createSupabaseBrowserClient()
+            .rpc("get_storefront_table_balance", { p_table_id: selectedTableId })
+            .then(({ data, error }) => {
+                if (!active) return;
+                const result = data as { total_unpaid_vnd?: number | string } | null;
+                if (error || result?.total_unpaid_vnd === undefined) {
+                    setTableUnpaidBalance(null);
+                    setBalanceError("Chưa tải được số tiền còn lại của bàn.");
+                } else {
+                    setTableUnpaidBalance(Number(result.total_unpaid_vnd));
+                    setBalanceError("");
+                }
+                setBalanceLoading(false);
+            }, () => {
+                if (!active) return;
+                setTableUnpaidBalance(null);
+                setBalanceError("Chưa tải được số tiền còn lại của bàn.");
+                setBalanceLoading(false);
+            });
+        return () => { active = false; };
+    }, [balanceRefresh, fulfillment, selectedTableId]);
+
+    useEffect(() => {
+        if (!locationSelectorOpen) return;
+        const closeWhenOutside = (event: PointerEvent) => {
+            if (!locationSelectorRef.current?.contains(event.target as Node))
+                setLocationSelectorOpen(false);
+        };
+        const closeOnEscape = (event: KeyboardEvent) => {
+            if (event.key === "Escape") setLocationSelectorOpen(false);
+        };
+        document.addEventListener("pointerdown", closeWhenOutside);
+        document.addEventListener("keydown", closeOnEscape);
+        return () => {
+            document.removeEventListener("pointerdown", closeWhenOutside);
+            document.removeEventListener("keydown", closeOnEscape);
+        };
+    }, [locationSelectorOpen]);
 
     // Xác minh mã QR bàn
     useEffect(() => {
@@ -897,11 +992,7 @@ export default function Storefront({
     }, [catalog, categoryId, search]);
 
     const cartCount = cart.reduce((sum, line) => sum + line.quantity, 0);
-    const handleBalanceChange = useCallback((amount: number | null, forTableId: string | null) => {
-        setTableUnpaidBalance(amount);
-        setBalanceTableId(forTableId);
-    }, []);
-    const unpaidAmountLabel = balanceTableId && tableUnpaidBalance !== null ? formatVnd(tableUnpaidBalance) : null;
+    const unpaidAmountLabel = fulfillment === "dine_in" && selectedTableId && tableUnpaidBalance !== null ? formatVnd(tableUnpaidBalance) : null;
     const checkoutUnavailable = !catalog || cart.some(line => {
         const product = catalog.products.find(item => item.id === line.productId);
         const status = reconcileCartLine(line, product).status;
@@ -954,10 +1045,73 @@ export default function Storefront({
     }
 
     const storeName = catalog?.storeName ?? "NHÀ HẠT DẺ";
+    const selectedTable = tables.find(table => table.id === selectedTableId);
+    const orderLocationSelector = (
+        <div className="order-location" ref={locationSelectorRef}>
+            <button
+                className="order-location-trigger"
+                type="button"
+                aria-expanded={locationSelectorOpen}
+                aria-controls="order-location-options"
+                onClick={() => setLocationSelectorOpen(open => !open)}
+            >
+                <span className="order-location-trigger__pin" aria-hidden="true">⌖</span>
+                <span className="order-location-trigger__text">
+                    <small>Đang đặt tại</small>
+                    <strong>{fulfillment === "dine_in" ? selectedTable?.name ?? tableQr?.name ?? (tablesLoading ? "Đang tải bàn…" : "Chọn bàn") : "Mang đi"}</strong>
+                </span>
+                <span className="order-location-trigger__chevron" aria-hidden="true">⌄</span>
+            </button>
+            {locationSelectorOpen && (
+                <div className="order-location-popover" id="order-location-options" role="group" aria-label="Chọn bàn hoặc mang đi">
+                    <fieldset className="checkout-choice-group">
+                        <legend>Hình thức nhận món</legend>
+                        <div className="checkout-place-options">
+                            <label className={`checkout-place-choice${fulfillment === "dine_in" ? " is-selected" : ""}`}>
+                                <input type="radio" name="order_fulfillment" value="dine_in" checked={fulfillment === "dine_in"} onChange={() => {
+                                    setFulfillment("dine_in");
+                                    if (!selectedTableId && tables.length) setSelectedTableId(tableQr?.id ?? tables[0].id);
+                                }} />
+                                <span><b>Dùng tại quán</b><small>Chọn bàn để cộng các đơn chưa thanh toán</small></span>
+                            </label>
+                            <label className={`checkout-place-choice${fulfillment === "pickup" ? " is-selected" : ""}`}>
+                                <input type="radio" name="order_fulfillment" value="pickup" checked={fulfillment === "pickup"} onChange={() => setFulfillment("pickup")} />
+                                <span><b>Mang đi</b><small>{bankTransfer ? "Thanh toán ngay sau khi gửi đơn" : "Thanh toán khi nhận món"}</small></span>
+                            </label>
+                        </div>
+                    </fieldset>
+                    {fulfillment === "dine_in" && (
+                        <fieldset className="checkout-choice-group order-location-tables">
+                            <legend>Chọn bàn</legend>
+                            {tablesLoading ? <small>Đang tải danh sách bàn…</small> : tablesError ? <small>{tablesError}</small> : !tables.length ? <small>Quán chưa có bàn khả dụng.</small> : (
+                                <div className="checkout-table-list">
+                                    {tables.map(table => (
+                                        <label className={`checkout-table-choice${selectedTableId === table.id ? " is-selected" : ""}`} key={table.id}>
+                                            <input type="radio" name="order_table_id" value={table.id} checked={selectedTableId === table.id} onChange={() => setSelectedTableId(table.id)} />
+                                            <span><b>{table.name}</b>{tableQr?.id === table.id && <small>Bàn từ mã QR đang quét</small>}</span>
+                                            {selectedTableId === table.id && <i aria-hidden="true">✓</i>}
+                                        </label>
+                                    ))}
+                                </div>
+                            )}
+                            {tableQr && <small className="checkout-qr-table-note">Đã chọn sẵn {tableQr.name}; bạn có thể đổi bàn.</small>}
+                            {selectedTableId && <div className="checkout-balance" aria-live="polite">
+                                <span>{selectedTable?.name ?? tableQr?.name ?? "Bàn"} · chưa thanh toán</span>
+                                <strong>{balanceLoading ? "Đang tính…" : tableUnpaidBalance === null ? "—" : formatVnd(tableUnpaidBalance)}</strong>
+                                {balanceError && <small>{balanceError}</small>}
+                                <small>Chỉ tính các đơn đã gửi trước đó, chưa gồm món trong giỏ.</small>
+                            </div>}
+                        </fieldset>
+                    )}
+                </div>
+            )}
+        </div>
+    );
 
     return (
         <main className="storefront">
             <header className="site-header">
+                {orderLocationSelector}
                 <a
                     className="brand"
                     href="#top"
@@ -1275,7 +1429,7 @@ export default function Storefront({
             {checkoutOpen && <div className="checkout-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setCheckoutOpen(false); }}>
                 <aside className="checkout-drawer" role="dialog" aria-modal="true" aria-labelledby="checkout-title">
                     <header className="checkout-drawer__header"><div><p className="eyebrow">Hoàn tất đơn hàng</p><h2 id="checkout-title">Thanh toán</h2></div><button className="icon-button" type="button" aria-label="Đóng thanh toán" onClick={() => setCheckoutOpen(false)}>×</button></header>
-                    <OnlineCheckout key={tableQr?.token ?? "pickup"} lines={cart} catalog={catalog} unavailable={checkoutUnavailable} receipt={cart.length ? null : orderReceipt} onOrderCreated={receipt => { setOrderReceipt(receipt); updateCart(() => []); }} bankTransfer={bankTransfer} tableQr={tableQr} onBalanceChange={handleBalanceChange} />
+                    <OnlineCheckout lines={cart} catalog={catalog} unavailable={checkoutUnavailable} receipt={cart.length ? null : orderReceipt} onOrderCreated={receipt => { setOrderReceipt(receipt); updateCart(() => []); setBalanceRefresh(current => current + 1); }} bankTransfer={bankTransfer} fulfillment={fulfillment} tableId={selectedTableId} tableBalance={tableUnpaidBalance} balanceLoading={balanceLoading} balanceError={balanceError} />
                 </aside>
             </div>}
             <div className="order-action-bar" aria-label="Thao tác đặt món">

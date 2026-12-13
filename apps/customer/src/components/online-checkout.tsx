@@ -58,8 +58,11 @@ export default function OnlineCheckout({
     receipt,
     onOrderCreated,
     bankTransfer,
-    tableQr,
-    onBalanceChange,
+    fulfillment,
+    tableId,
+    tableBalance,
+    balanceLoading,
+    balanceError,
 }: {
     lines: CartLine[];
     catalog: PublicCatalog | null;
@@ -67,62 +70,15 @@ export default function OnlineCheckout({
     receipt: OnlineOrderReceipt | null;
     onOrderCreated: (receipt: OnlineOrderReceipt) => void;
     bankTransfer: BankTransferDetails | null;
-    tableQr: { token: string; id: string; name: string } | null;
-    onBalanceChange: (amount: number | null, tableId: string | null) => void;
+    fulfillment: "pickup" | "dine_in";
+    tableId: string;
+    tableBalance: number | null;
+    balanceLoading: boolean;
+    balanceError: string;
 
 }) {
     const idempotency = useRef<{ signature: string; key: string } | null>(null);
-    const [fulfillment, setFulfillment] = useState<"pickup" | "dine_in">(
-        tableQr ? "dine_in" : "pickup",
-    );
     const paymentMethod: "cash" | "bank_transfer" = fulfillment === "pickup" && bankTransfer ? "bank_transfer" : "cash";
-    const [tables, setTables] = useState<{ id: string; name: string }[]>([]);
-    const [tableId, setTableId] = useState(tableQr?.id ?? "");
-    const [tablesLoading, setTablesLoading] = useState(true);
-    const [tablesError, setTablesError] = useState("");
-    const [tableBalance, setTableBalance] = useState<number | null>(null);
-    const [balanceLoading, setBalanceLoading] = useState(false);
-    const [balanceError, setBalanceError] = useState("");
-
-    useEffect(() => {
-        let active = true;
-        void createSupabaseBrowserClient()
-            .from("storefront_tables")
-            .select("id,name")
-            .order("name")
-            .then(({ data, error: loadError }) => {
-                if (!active) return;
-                if (loadError) {
-                    setTablesError("Chưa tải được danh sách bàn.");
-                    setTables([]);
-                } else {
-                    const available = (data ?? []) as { id: string; name: string }[];
-                    setTables(available);
-                    setTableId(current => current || (tableQr && available.some(table => table.id === tableQr.id) ? tableQr.id : ""));
-                    setTablesError("");
-                }
-                setTablesLoading(false);
-            });
-        return () => { active = false; };
-    }, [tableQr]);
-
-    useEffect(() => {
-        if (fulfillment !== "dine_in" || !tableId) return;
-        let active = true;
-        void createSupabaseBrowserClient().rpc("get_storefront_table_balance", { p_table_id: tableId }).then(({ data, error: queryError }) => {
-            if (!active) return;
-            const result = data as { total_unpaid_vnd?: number | string } | null;
-            if (queryError || !result || result.total_unpaid_vnd === undefined) {
-                setTableBalance(null); setBalanceError("Chưa tải được số tiền còn lại của bàn.");
-                onBalanceChange(null, null);
-            } else {
-                setTableBalance(Number(result.total_unpaid_vnd)); setBalanceError("");
-                onBalanceChange(Number(result.total_unpaid_vnd), tableId);
-            }
-            setBalanceLoading(false);
-        }, () => { if (active) { setTableBalance(null); setBalanceError("Chưa tải được số tiền còn lại của bàn."); onBalanceChange(null, null); setBalanceLoading(false); } });
-        return () => { active = false; };
-    }, [fulfillment, tableId, onBalanceChange]);
 
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
@@ -270,12 +226,6 @@ export default function OnlineCheckout({
                     ? { bankTransferSnapshot: orderBankTransfer }
                     : {}),
             });
-            if (fulfillment === "dine_in" && tableId) {
-                void supabase.rpc("get_storefront_table_balance", { p_table_id: tableId }).then(({ data: balanceData, error: balanceQueryError }) => {
-                    const updatedBalance = balanceData as { total_unpaid_vnd?: number | string } | null;
-                    if (!balanceQueryError && updatedBalance?.total_unpaid_vnd !== undefined) { setTableBalance(Number(updatedBalance.total_unpaid_vnd)); onBalanceChange(Number(updatedBalance.total_unpaid_vnd), tableId); }
-                });
-            }
         } catch (cause) {
             setError(
                 cause instanceof Error
@@ -287,16 +237,6 @@ export default function OnlineCheckout({
         }
     }
 
-    const placeSelector = <fieldset className="checkout-choice-group"><legend>Chọn hình thức dùng món</legend><div className="checkout-place-options">
-        <label className={`checkout-place-choice${fulfillment === "dine_in" ? " is-selected" : ""}`}><input type="radio" name="fulfillment" value="dine_in" checked={fulfillment === "dine_in"} onChange={() => { setFulfillment("dine_in"); setTableBalance(null); setBalanceLoading(Boolean(tableId)); setBalanceError(""); onBalanceChange(null, null); }} /><span><b>Dùng tại quán</b><small>Xem tổng tiền các đơn chưa thanh toán tại bàn</small></span></label>
-        <label className={`checkout-place-choice${fulfillment === "pickup" ? " is-selected" : ""}`}><input type="radio" name="fulfillment" value="pickup" checked={fulfillment === "pickup"} onChange={() => { setFulfillment("pickup"); setTableBalance(null); setBalanceLoading(false); setBalanceError(""); onBalanceChange(null, null); }} /><span><b>{bankTransfer ? "Mang đi · thanh toán ngay" : "Mang đi · thanh toán khi nhận"}</b><small>{bankTransfer ? "Gửi đơn xong sẽ hiện QR chuyển khoản cho đơn này" : "Quán chưa cấu hình QR chuyển khoản để trả trước"}</small></span></label>
-    </div></fieldset>;
-    const tableSelector = <fieldset className="checkout-table-info checkout-choice-group">
-        <legend>Chọn bàn</legend>
-        {tablesLoading ? <small>Đang tải danh sách bàn…</small> : tablesError ? <small>{tablesError}</small> : !tables.length ? <small>Quán chưa có bàn khả dụng.</small> : <div className="checkout-table-list">{tables.map(table => <label className={`checkout-table-choice${tableId === table.id ? " is-selected" : ""}`} key={table.id}><input type="radio" name="table_id" value={table.id} checked={tableId === table.id} onChange={() => { setTableId(table.id); setTableBalance(null); setBalanceLoading(true); setBalanceError(""); onBalanceChange(null, null); }} /><span><b>{table.name}</b>{tableQr?.id === table.id && <small>Bàn từ mã QR đang quét</small>}</span>{tableId === table.id && <i aria-hidden="true">✓</i>}</label>)}</div>}
-        {tableQr && <small className="checkout-qr-table-note">Đã chọn sẵn {tableQr.name}; bạn có thể chọn bàn khác.</small>}
-        {tableId && <div className="checkout-balance" aria-live="polite"><span>{tables.find(table => table.id === tableId)?.name ?? "Bàn"} · chưa thanh toán</span><strong>{balanceLoading ? "Đang tính…" : tableBalance === null ? "—" : money(tableBalance)}</strong>{balanceError && <small>{balanceError}</small>}<small>Đây là tiền của các đơn đã gửi trước đó, chưa gồm món trong giỏ.</small></div>}
-    </fieldset>;
     return (
         <>
             {receipt ? (
@@ -379,15 +319,11 @@ export default function OnlineCheckout({
                             món.
                         </p>
                     )}
-                    {placeSelector}
-                    {fulfillment === "dine_in" && tableSelector}
                 </section>
             ) : !lines.length ? (
                 <section className="checkout-form checkout-balance-only">
                     <strong>Số tiền cần thanh toán</strong>
-                    {placeSelector}
-                    {fulfillment === "dine_in" ? tableSelector : <p className="muted">Giỏ hàng chưa có món. Thêm món trước để gửi đơn mang đi.</p>}
-                    {fulfillment === "dine_in" && tableId && <p className="muted">Số tiền trên là tổng các khoản chưa thanh toán thuộc phiên của bàn. Nhờ nhân viên đối soát khi thanh toán để cập nhật trạng thái từng đơn.</p>}
+                    {fulfillment === "dine_in" && tableId ? <p className="muted">Tổng các khoản chưa thanh toán tại bàn đã chọn: {balanceLoading ? "Đang tính…" : tableBalance === null ? "chưa tải được" : money(tableBalance)}{balanceError ? ` · ${balanceError}` : ""}</p> : <p className="muted">Giỏ hàng chưa có món. Thêm món trước để gửi đơn mang đi.</p>}
                 </section>
             ) : (
                 <form className="checkout-form" onSubmit={submit}>
@@ -406,7 +342,6 @@ export default function OnlineCheckout({
                         Số điện thoại (để trống nếu nhập email)
                         <input name="guest_phone" type="tel" maxLength={32} autoComplete="tel" placeholder="Nhập số điện thoại hoặc để trống nếu dùng email" />
                     </label>
-                    {fulfillment === "dine_in" && tableSelector}
 
                     <label>
                         Email (tùy chọn)
@@ -417,8 +352,6 @@ export default function OnlineCheckout({
                             autoComplete="email"
                         />
                     </label>
-
-                    {placeSelector}
 
                     {paymentMethod === "bank_transfer" && bankTransfer && (
                         <p className="muted">Sau khi gửi đơn, mã QR sẽ hiển thị đúng số tiền và nội dung chuyển khoản.</p>
