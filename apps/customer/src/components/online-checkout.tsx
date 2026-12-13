@@ -95,19 +95,18 @@ export default function OnlineCheckout({
         event.preventDefault();
         if (!catalog || unavailable) return;
         const data = new FormData(event.currentTarget);
-        const guestName = String(data.get("guest_name") ?? "").trim();
+        const enteredGuestName = String(data.get("guest_name") ?? "").trim();
+        const guestName =
+            enteredGuestName ||
+            (fulfillment === "dine_in" ? "Khách tại bàn" : "");
         const guestPhone = String(data.get("guest_phone") ?? "").trim();
         const guestEmail = String(data.get("guest_email") ?? "").trim();
-        if (!guestName) {
+        if (fulfillment === "pickup" && !guestName) {
             setError("Vui lòng nhập tên khách.");
             return;
         }
         if (fulfillment === "dine_in" && !tableId) {
             setError("Vui lòng chọn bàn.");
-            return;
-        }
-        if (!guestPhone && !guestEmail) {
-            setError("Vui lòng nhập số điện thoại hoặc email để quán có thể liên hệ về đơn.");
             return;
         }
         setBusy(true);
@@ -139,7 +138,7 @@ export default function OnlineCheckout({
             });
             const requestSignature = JSON.stringify([
                 items,
-                data.get("guest_name"),
+                guestName,
                 data.get("guest_phone"),
                 data.get("guest_email"),
                 data.get("note"),
@@ -335,7 +334,11 @@ export default function OnlineCheckout({
                 </section>
             ) : (
                 <form className="checkout-form" onSubmit={submit}>
-                    <strong>Thông tin đặt món</strong>
+                    <strong>
+                        {fulfillment === "dine_in"
+                            ? "Thông tin đơn tại bàn"
+                            : "Thông tin đơn mang đi"}
+                    </strong>
                     <div className="checkout-amount-summary" aria-live="polite">
                         <div>
                             <span>Giỏ món hiện tại</span>
@@ -371,18 +374,21 @@ export default function OnlineCheckout({
                         </small>
                     </div>
                     <label>
-                        Tên người nhận (bắt buộc)
+                        Tên người nhận
+                        {fulfillment === "pickup"
+                            ? " (bắt buộc)"
+                            : " (tùy chọn)"}
                         <input
                             name="guest_name"
                             maxLength={120}
                             autoComplete="name"
-                            required
+                            required={fulfillment === "pickup"}
                         />
                     </label>
 
                     <label>
-                        Số điện thoại (để trống nếu nhập email)
-                        <input name="guest_phone" type="tel" maxLength={32} autoComplete="tel" placeholder="Nhập số điện thoại hoặc để trống nếu dùng email" />
+                        Số điện thoại (tùy chọn)
+                        <input name="guest_phone" type="tel" maxLength={32} autoComplete="tel" placeholder="Không bắt buộc" />
                     </label>
 
                     <label>
@@ -392,6 +398,7 @@ export default function OnlineCheckout({
                             type="email"
                             maxLength={254}
                             autoComplete="email"
+                            placeholder="Không bắt buộc"
                         />
                     </label>
 
@@ -416,10 +423,10 @@ export default function OnlineCheckout({
                     </button>
                     <small>
                         {fulfillment === "dine_in"
-                            ? "Nhập số điện thoại hoặc email để quán liên hệ nếu cần. Quán sẽ xác nhận đơn trước khi chuẩn bị."
+                            ? "Bạn không cần nhập thông tin cá nhân. Đơn sẽ được gửi đến bàn đã chọn; quán sẽ xác nhận trước khi chuẩn bị."
                             : bankTransfer
-                              ? "Nhập số điện thoại hoặc email để quán liên hệ. Chỉ chuyển khoản sau khi mã QR hiển thị; quán sẽ xác nhận khi kiểm tra tiền vào."
-                              : "Nhập số điện thoại hoặc email để quán liên hệ. Bạn thanh toán khi nhận món."}
+                              ? "Chỉ cần tên người nhận. Chỉ chuyển khoản sau khi mã QR hiển thị; quán sẽ xác nhận khi kiểm tra tiền vào."
+                              : "Chỉ cần tên người nhận. Bạn thanh toán khi nhận món."}
                     </small>
                 </form>
             )}

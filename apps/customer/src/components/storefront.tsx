@@ -1455,7 +1455,7 @@ export default function Storefront({
             )}
             {checkoutOpen && <div className="checkout-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setCheckoutOpen(false); }}>
                 <aside className="checkout-drawer" role="dialog" aria-modal="true" aria-labelledby="checkout-title">
-                    <header className="checkout-drawer__header"><div><p className="eyebrow">Hoàn tất đơn hàng</p><h2 id="checkout-title">Thanh toán</h2></div><button className="icon-button" type="button" aria-label="Đóng thanh toán" onClick={() => setCheckoutOpen(false)}>×</button></header>
+                    <header className="checkout-drawer__header"><div><p className="eyebrow">{fulfillment === "dine_in" ? "Gửi đơn đến bàn" : "Hoàn tất đơn mang đi"}</p><h2 id="checkout-title">{fulfillment === "dine_in" ? "Đặt món tại bàn" : "Thanh toán"}</h2></div><button className="icon-button" type="button" aria-label="Đóng thanh toán" onClick={() => setCheckoutOpen(false)}>×</button></header>
                     <OnlineCheckout lines={cart} catalog={catalog} unavailable={checkoutUnavailable} receipt={cart.length ? null : orderReceipt} onOrderCreated={receipt => { setOrderReceipt(receipt); updateCart(() => []); setBalanceRefresh(current => current + 1); }} bankTransfer={bankTransfer} fulfillment={fulfillment} tableId={selectedTableId} tableBalance={tableUnpaidBalance} balanceLoading={balanceLoading} balanceError={balanceError} />
                 </aside>
             </div>}
