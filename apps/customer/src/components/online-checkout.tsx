@@ -79,6 +79,14 @@ export default function OnlineCheckout({
 }) {
     const idempotency = useRef<{ signature: string; key: string } | null>(null);
     const paymentMethod: "cash" | "bank_transfer" = fulfillment === "pickup" && bankTransfer ? "bank_transfer" : "cash";
+    const cartSubtotal = lines.reduce(
+        (sum, line) => sum + line.unitPriceVnd * line.quantity,
+        0,
+    );
+    const hasTableBalance = fulfillment === "dine_in" && Boolean(tableId);
+    const combinedTableTotal = tableBalance === null
+        ? balanceLoading ? "Đang tính…" : "Chưa tính được"
+        : money(tableBalance + cartSubtotal);
 
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
@@ -328,6 +336,40 @@ export default function OnlineCheckout({
             ) : (
                 <form className="checkout-form" onSubmit={submit}>
                     <strong>Thông tin đặt món</strong>
+                    <div className="checkout-amount-summary" aria-live="polite">
+                        <div>
+                            <span>Giỏ món hiện tại</span>
+                            <strong>{money(cartSubtotal)}</strong>
+                        </div>
+                        {hasTableBalance ? (
+                            <>
+                                <div>
+                                    <span>Đơn chưa thanh toán tại bàn</span>
+                                    <strong>
+                                        {balanceLoading
+                                            ? "Đang cập nhật…"
+                                            : tableBalance === null
+                                                ? "Chưa tải được"
+                                                : money(tableBalance)}
+                                    </strong>
+                                </div>
+                                <div className="checkout-amount-summary__total">
+                                    <span>Tổng dự kiến tại bàn</span>
+                                    <strong>{combinedTableTotal}</strong>
+                                </div>
+                            </>
+                        ) : (
+                            <div className="checkout-amount-summary__total">
+                                <span>Tạm tính đơn hàng</span>
+                                <strong>{money(cartSubtotal)}</strong>
+                            </div>
+                        )}
+                        <small>
+                            {hasTableBalance
+                                ? "Tổng dự kiến gồm đơn đã gửi chưa thanh toán tại bàn và giỏ món hiện tại. Quán xác nhận số tiền cuối cùng."
+                                : "Tạm tính giỏ món hiện tại; quán xác nhận số tiền cuối cùng."}
+                        </small>
+                    </div>
                     <label>
                         Tên người nhận (bắt buộc)
                         <input

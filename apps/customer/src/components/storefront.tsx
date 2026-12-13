@@ -871,6 +871,7 @@ export default function Storefront({
             return;
         }
         let active = true;
+        setTableUnpaidBalance(null);
         setBalanceLoading(true);
         setBalanceError("");
         void createSupabaseBrowserClient()
@@ -1011,7 +1012,19 @@ export default function Storefront({
     }, [catalog, categoryId, search]);
 
     const cartCount = cart.reduce((sum, line) => sum + line.quantity, 0);
-    const unpaidAmountLabel = fulfillment === "dine_in" && selectedTableId && tableUnpaidBalance !== null ? formatVnd(tableUnpaidBalance) : null;
+    const cartTotalVnd = cart.reduce((sum, line) => sum + line.unitPriceVnd * line.quantity, 0);
+    const hasSelectedDineInTable = fulfillment === "dine_in" && Boolean(selectedTableId);
+    const checkoutAmountLabel = hasSelectedDineInTable
+        ? tableUnpaidBalance !== null
+            ? formatVnd(tableUnpaidBalance + cartTotalVnd)
+            : cartCount
+                ? `${formatVnd(cartTotalVnd)} + bàn`
+                : balanceLoading
+                    ? "Đang tính…"
+                    : ""
+        : cartCount
+            ? formatVnd(cartTotalVnd)
+            : "";
     const checkoutUnavailable = !catalog || cart.some(line => {
         const product = catalog.products.find(item => item.id === line.productId);
         const status = reconcileCartLine(line, product).status;
@@ -1449,7 +1462,7 @@ export default function Storefront({
             <div className="order-action-bar" aria-label="Thao tác đặt món">
                 {orderLocationSelector}
                 <button className="button button--cart" type="button" onClick={() => { setCheckoutOpen(false); setCartOpen(true); }}><span aria-hidden="true">♧</span> Giỏ hàng <b>{cartCount}</b></button>
-                <button className="button button--primary" type="button" onClick={() => { setCartOpen(false); setCheckoutOpen(true); }}>Thanh toán <span>{unpaidAmountLabel ? `· ${unpaidAmountLabel}` : cartCount ? `· ${formatVnd(cart.reduce((sum, line) => sum + line.unitPriceVnd * line.quantity, 0))}` : ""}</span></button>
+                <button className="button button--primary" type="button" onClick={() => { setCartOpen(false); setCheckoutOpen(true); }}>Thanh toán <span>{checkoutAmountLabel ? `· ${checkoutAmountLabel}` : ""}</span></button>
             </div>
         </main>
     );
