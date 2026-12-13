@@ -1458,11 +1458,50 @@ export default function Storefront({
                     <header className="checkout-drawer__header">
                         <div>
                             <p className="eyebrow">{fulfillment === "dine_in" ? "Gửi đơn đến bàn" : "Hoàn tất đơn mang đi"}</p>
-                            <h2 id="checkout-title">
-                                {fulfillment === "dine_in"
-                                    ? `Đặt món tại ${selectedTable?.name ?? tableQr?.name ?? "bàn"}`
-                                    : "Thanh toán"}
-                            </h2>
+                            {fulfillment === "dine_in" ? (
+                                <details className="checkout-table-heading">
+                                    <summary id="checkout-title">
+                                        <h2>
+                                            Đặt món tại {selectedTable?.name ?? tableQr?.name ?? "bàn"}
+                                        </h2>
+                                        <span aria-hidden="true">⌄</span>
+                                    </summary>
+                                    <div className="checkout-table-heading__popover">
+                                        <fieldset className="checkout-choice-group">
+                                            <legend>Chọn bàn</legend>
+                                            {tablesLoading ? (
+                                                <small>Đang tải danh sách bàn…</small>
+                                            ) : tablesError ? (
+                                                <small role="alert">{tablesError}</small>
+                                            ) : tables.length === 0 ? (
+                                                <small>Quán chưa có bàn khả dụng.</small>
+                                            ) : (
+                                                <div className="checkout-table-list">
+                                                    {tables.map(table => (
+                                                        <label className={`checkout-table-choice${selectedTableId === table.id ? " is-selected" : ""}`} key={table.id}>
+                                                            <input
+                                                                type="radio"
+                                                                name="checkout_table_select"
+                                                                value={table.id}
+                                                                checked={selectedTableId === table.id}
+                                                                onChange={event => {
+                                                                    setSelectedTableId(table.id);
+                                                                    const details = event.currentTarget.closest("details");
+                                                                    if (details) details.open = false;
+                                                                }}
+                                                            />
+                                                            <span><b>{table.name}</b></span>
+                                                            {selectedTableId === table.id && <i aria-hidden="true">✓</i>}
+                                                        </label>
+                                                    ))}
+                                                </div>
+                                            )}
+                                        </fieldset>
+                                    </div>
+                                </details>
+                            ) : (
+                                <h2 id="checkout-title">Thanh toán</h2>
+                            )}
                         </div>
                         <button className="icon-button" type="button" aria-label="Đóng thanh toán" onClick={() => setCheckoutOpen(false)}>×</button>
                     </header>
@@ -1475,11 +1514,6 @@ export default function Storefront({
                         bankTransfer={bankTransfer}
                         fulfillment={fulfillment}
                         tableId={selectedTableId}
-                        tableName={selectedTable?.name ?? tableQr?.name ?? ""}
-                        tables={tables}
-                        tablesLoading={tablesLoading}
-                        tablesError={tablesError}
-                        onTableChange={setSelectedTableId}
                         tableBalance={tableUnpaidBalance}
                         balanceLoading={balanceLoading}
                         balanceError={balanceError}
