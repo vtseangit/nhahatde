@@ -452,6 +452,25 @@ button, input, select, textarea { font-family: var(--font-body); }
 .preparation-chip { display:inline-flex; min-height:44px; align-items:center; gap:7px; padding:0 12px; border:1px solid #e9dfd2; border-radius:999px; background:#fff; color:#5d5148; font-size:11px; line-height:1; cursor:pointer; transition:border-color .15s ease,background .15s ease,color .15s ease; }
 .preparation-chip:has(input:checked) { border-color:var(--terracotta); background:#fff0e8; color:var(--terracotta-dark); font-weight:700; }
 .preparation-chip input { width:14px; height:14px; flex:none; margin:0; accent-color:var(--terracotta); }
+.product-note-field { display:grid; gap:8px; margin-top:20px; }
+.product-note-field > label, .cart-line__note > span { color:var(--chestnut-deep); font-family:var(--font-display); font-size:14px; font-weight:700; line-height:1.4; }
+.product-note-field textarea, .cart-line__note textarea { display:block; box-sizing:border-box; width:100%; min-height:88px; resize:vertical; border:1px solid #e5d9cd; border-radius:12px; padding:12px 13px; color:#35231c; background:#fff; font-size:14px; line-height:1.5; }
+.product-note-field textarea::placeholder, .cart-line__note textarea::placeholder { color:#93877d; opacity:1; }
+.product-note-field textarea:focus, .cart-line__note textarea:focus { border-color:#c8795d; outline:3px solid #b74f3718; }
+.cart-line__note { display:grid; gap:7px; margin-top:13px; }
+.cart-line__note > span { font-size:13px; }
+.cart-line__note textarea { min-height:72px; font-size:13px; }
+@media(max-width:760px) {
+  .product-dialog h2 { font-size:26px; line-height:1.2; }
+  .product-dialog__content { font-size:14px; }
+  .choice-group { margin-top:18px; padding-top:14px; }
+  .choice-group legend, .preparation-choice-group legend { font-size:14px; }
+  .choice-row { min-height:48px; font-size:14px; line-height:1.4; }
+  .product-note-field { gap:8px; margin-top:18px; }
+  .product-note-field > label { font-size:15px; }
+  .product-note-field textarea { min-height:92px; font-size:15px; }
+  .dialog-actions .button { font-size:13px; }
+}
 .dialog-backdrop { overflow-x:hidden; overscroll-behavior:contain; }
 .product-dialog { width:min(860px,calc(100vw - 36px)); height:min(600px,calc(100dvh - 40px)); max-height:calc(100dvh - 40px); grid-template-columns:minmax(220px,.78fr) minmax(0,1.22fr); overflow:hidden; }
 .product-dialog > * { min-width:0; }

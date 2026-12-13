@@ -459,7 +459,17 @@ function ProductDialog({
                     ))}
 
                     {preparation.kind !== "default" && <fieldset className="preparation-choice-group"><legend>{preparation.label}</legend><div className="preparation-choice-list">{preparation.choices.map((choice) => <label className="preparation-chip" key={choice}><input type="radio" name="preparation-choice" checked={preparationChoice === choice} onChange={() => setPreparationChoice(choice)}/>{choice}</label>)}</div></fieldset>}
-                    <label className="choice-group">Ghi chú riêng cho món<input maxLength={250} value={itemNote} onChange={(event) => setItemNote(event.target.value)} placeholder="Ví dụ: ít đá, không hành"/></label>
+                    <div className="product-note-field">
+                        <label htmlFor="product-item-note">Ghi chú</label>
+                        <textarea
+                            id="product-item-note"
+                            maxLength={250}
+                            rows={3}
+                            value={itemNote}
+                            onChange={(event) => setItemNote(event.target.value)}
+                            placeholder="Nhập ghi chú cho món này (không bắt buộc)"
+                        />
+                    </div>
 
                     {hasUnconfiguredComboChoices && (
                         <p className="inline-warning">
@@ -653,7 +663,16 @@ function CartDrawer({
                                             Xóa
                                         </button>
                                     </div>
-                                    <label className="cart-line__note">Ghi chú riêng cho món<input maxLength={250} defaultValue={line.itemNote ?? ""} onBlur={(event) => onChangeNote(line.key, event.currentTarget.value)} placeholder="Ví dụ: ít đá, không hành"/></label>
+                                    <label className="cart-line__note">
+                                        <span>Ghi chú</span>
+                                        <textarea
+                                            maxLength={250}
+                                            rows={2}
+                                            defaultValue={line.itemNote ?? ""}
+                                            onBlur={(event) => onChangeNote(line.key, event.currentTarget.value)}
+                                            placeholder="Nhập ghi chú cho món này (không bắt buộc)"
+                                        />
+                                    </label>
                                     <div className="cart-line__bottom">
                                         <div className="quantity-control quantity-control--compact">
                                             <button
